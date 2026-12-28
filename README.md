@@ -1,7 +1,5 @@
 # DropPress
 
-https://droppress-uxuh-zhtz1507.vercel.app/
-
 **Drop. Shrink. Send. 100% offline.**
 
 DropPress is a local-first universal file & media dropzone that converts images, merges/splits PDFs, and shrinks video/GIF clips to exact upload limits (Discord 10 MB / 25 MB, Slack, Email) — **entirely inside your browser with zero uploads and zero server costs.**
@@ -59,6 +57,11 @@ npm run preview  # Serves dist/ locally for testing
 ```
 
 Because DropPress requires zero backend services, you can deploy `dist/` to Cloudflare Pages, GitHub Pages, Netlify, Vercel, or any static host for $0/month.
+
+### Single Portable Windows `.exe` (`DropPress.exe`)
+
+- **On a Windows PC (Node.js 20+):** run `npm run build:exe -- --install` once to build a single standalone `release/DropPress.exe` (no installer required). Subsequent builds only need `npm run build:exe`.
+- **Without Windows (GitHub Actions):** push this repo to GitHub and click **Actions → Build Windows .exe → Run workflow** to download `DropPress.exe` from the build artifacts (or push a `v*` tag to attach it to a GitHub Release automatically).
 
 ---
 

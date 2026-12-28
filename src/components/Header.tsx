@@ -1,4 +1,4 @@
-import { ChevronDown, Globe, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { ChevronDown, Globe, Play, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import {
   LOCALE_META,
   type LocalePreference,
@@ -6,17 +6,22 @@ import {
   type Translations,
 } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
+import type { ThemeId } from '../lib/themes';
 import type { VerifiedLicense } from '../lib/types';
+import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface HeaderProps {
   license: VerifiedLicense | null;
+  themeId: ThemeId;
   localePref: LocalePreference;
   resolvedLocale: SupportedLocale;
   isMac: boolean;
   t: Translations;
+  onSelectTheme: (id: ThemeId) => void;
   onChangeLocale: (pref: LocalePreference) => void;
   onResetToDropzone: () => void;
   onOpenCommandPalette: () => void;
+  onOpenTour: () => void;
   onOpenPresets: () => void;
   onOpenShortcuts: () => void;
   onOpenProModal: () => void;
@@ -24,19 +29,22 @@ interface HeaderProps {
 
 export function Header({
   license,
+  themeId,
   localePref,
   resolvedLocale,
   isMac,
   t,
+  onSelectTheme,
   onChangeLocale,
   onResetToDropzone,
   onOpenCommandPalette,
+  onOpenTour,
   onOpenPresets,
   onOpenShortcuts,
   onOpenProModal,
 }: HeaderProps) {
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.07] bg-[#090B0F]/80 px-4 backdrop-blur-xl sm:gap-6 sm:px-6">
+    <header className="dp-header relative z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-xl sm:gap-5 sm:px-6">
       <div className="flex items-center gap-6">
         <button
           type="button"
@@ -64,11 +72,21 @@ export function Header({
           >
             {t.navShortcuts}
           </button>
+          <button
+            type="button"
+            onClick={onOpenTour}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4"
+            style={{ color: 'var(--accent-text)' }}
+          >
+            <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+            <span>Quick Tour</span>
+          </button>
         </nav>
       </div>
 
-      {/* Center / Right Command Trigger + Language + Pro */}
-      <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+      {/* Center / Right Command Trigger + Theme + Language + Pro */}
+      <div className="flex shrink-0 items-center gap-2 sm:gap-2">
+        <ThemeSwitcher themeId={themeId} onSelectTheme={onSelectTheme} />
         <button
           type="button"
           onClick={onOpenCommandPalette}

@@ -8,6 +8,8 @@ import {
   FolderOpen,
   Image as ImageIcon,
   Keyboard,
+  Palette,
+  Play,
   Search,
   Shield,
   Sliders,
@@ -17,6 +19,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPresetDisplay, type Translations } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
+import { THEMES, type ThemeId } from '../lib/themes';
 import type { Preset } from '../lib/types';
 import type { ToolModule } from './Sidebar';
 
@@ -34,12 +37,15 @@ interface CommandPaletteProps {
   isOpen: boolean;
   isMac: boolean;
   isPro: boolean;
+  themeId: ThemeId;
   presets: Preset[];
   t: Translations;
   onClose: () => void;
+  onSelectTheme: (id: ThemeId) => void;
   onSelectTool: (tool: ToolModule) => void;
   onSelectPreset: (preset: Preset) => void;
   onOpenPicker: () => void;
+  onOpenTour: () => void;
   onToggleStripExif: () => void;
   onOpenPresets: () => void;
   onOpenShortcuts: () => void;
@@ -50,12 +56,15 @@ export function CommandPalette({
   isOpen,
   isMac,
   isPro,
+  themeId,
   presets,
   t,
   onClose,
+  onSelectTheme,
   onSelectTool,
   onSelectPreset,
   onOpenPicker,
+  onOpenTour,
   onToggleStripExif,
   onOpenPresets,
   onOpenShortcuts,
@@ -98,7 +107,24 @@ export function CommandPalette({
       };
     });
 
+    const themeItems: CommandItem[] = THEMES.map((theme) => ({
+      id: `theme-${theme.id}`,
+      group: 'Studio Themes',
+      label: theme.name,
+      desc: theme.subtitle,
+      icon: Palette,
+      badge: theme.id === themeId ? 'Active' : undefined,
+      action: () => onSelectTheme(theme.id),
+    }));
+
     const quick: CommandItem[] = [
+      {
+        id: 'act-tour',
+        group: t.cmdGroupActions,
+        label: 'How It Works · Quick Tour',
+        icon: Play,
+        action: onOpenTour,
+      },
       {
         id: 'act-open',
         group: t.cmdGroupActions,
@@ -139,18 +165,21 @@ export function CommandPalette({
       },
     ];
 
-    return [...modes, ...presetItems, ...quick];
+    return [...modes, ...themeItems, ...presetItems, ...quick];
   }, [
     isPro,
     onOpenPicker,
     onOpenPresets,
     onOpenProModal,
     onOpenShortcuts,
+    onOpenTour,
     onSelectPreset,
+    onSelectTheme,
     onSelectTool,
     onToggleStripExif,
     presets,
     t,
+    themeId,
   ]);
 
   const filtered = useMemo(() => {

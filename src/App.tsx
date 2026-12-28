@@ -14,6 +14,7 @@ import { DropzoneEmpty } from './components/DropzoneEmpty';
 import { FileQueue } from './components/FileQueue';
 import { FooterBar } from './components/FooterBar';
 import { Header } from './components/Header';
+import { HowItWorksModal, type TourStep } from './components/HowItWorksModal';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import { PresetsModal } from './components/PresetsModal';
 import { ProModal } from './components/ProModal';
@@ -47,6 +48,17 @@ import {
   saveCustomPresets,
   validateCustomPreset,
 } from './lib/presets';
+import {
+  BROKEN_JSON_SAMPLE,
+  createSamplePdfFile,
+  createSamplePhotoFile,
+} from './lib/sampleFiles';
+import {
+  applyTheme,
+  loadThemePreference,
+  saveThemePreference,
+  type ThemeId,
+} from './lib/themes';
 import type {
   DropItem,
   ImageSettings,
@@ -136,6 +148,10 @@ export default function App() {
   const [customPresets, setCustomPresets] = useState<Preset[]>(() => loadCustomPresets());
   const [activePresetId, setActivePresetId] = useState<string | null>('discord-10');
 
+  const [themeId, setThemeId] = useState<ThemeId>(() => loadThemePreference());
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState<TourStep>(0);
+  const [codeSample, setCodeSample] = useState<{ code: string; token: number } | null>(null);
   const [license, setLicense] = useState<VerifiedLicense | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
@@ -170,6 +186,16 @@ export default function App() {
     setLocalePref(pref);
     saveLocalePreference(pref);
   }, []);
+
+  const handleSelectTheme = useCallback((next: ThemeId) => {
+    setThemeId(next);
+    saveThemePreference(next);
+    applyTheme(next);
+  }, []);
+
+  useEffect(() => {
+    applyTheme(themeId);
+  }, [themeId]);
 
   useEffect(() => {
     document.documentElement.lang = resolvedLocale;
@@ -284,6 +310,37 @@ export default function App() {
   const handleOpenPicker = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
+
+  const handleOpenTour = useCallback((step: TourStep = 0) => {
+    setTourStep(step);
+    setTourOpen(true);
+  }, []);
+
+  const handleTrySamplePhoto = useCallback(async () => {
+    try {
+      const sample = await createSamplePhotoFile();
+      addFiles([sample]);
+      showToast('success', 'Loaded sample-landscape.png (1280×800) locally.');
+    } catch {
+      showToast('error', 'Could not generate sample photo.');
+    }
+  }, [addFiles, showToast]);
+
+  const handleTrySamplePdf = useCallback(async () => {
+    try {
+      const sample = await createSamplePdfFile();
+      addFiles([sample]);
+      showToast('success', 'Loaded sample-contract.pdf (2 pages) locally.');
+    } catch {
+      showToast('error', 'Could not generate sample PDF.');
+    }
+  }, [addFiles, showToast]);
+
+  const handleTryBrokenJson = useCallback(() => {
+    setCodeSample({ code: BROKEN_JSON_SAMPLE, token: Date.now() });
+    setActiveTool('code');
+    showToast('info', 'Loaded broken JSON sample — click Auto-fix to repair it.');
+  }, [showToast]);
 
   const handleSelectPreset = useCallback(
     (preset: Preset) => {
@@ -675,6 +732,7 @@ export default function App() {
 
       if (e.key === 'Escape') {
         setCommandOpen(false);
+        setTourOpen(false);
         setProModalOpen(false);
         setPresetsModalOpen(false);
         setShortcutsModalOpen(false);
@@ -798,16 +856,19 @@ export default function App() {
 
       <Header
         license={license}
+        themeId={themeId}
         localePref={localePref}
         resolvedLocale={resolvedLocale}
         isMac={isMac}
         t={t}
+        onSelectTheme={handleSelectTheme}
         onChangeLocale={handleChangeLocale}
         onResetToDropzone={() => {
           setActiveTool('media');
           if (items.length > 0) handleClearAll();
         }}
         onOpenCommandPalette={() => setCommandOpen(true)}
+        onOpenTour={() => handleOpenTour(0)}
         onOpenPresets={() => setPresetsModalOpen(true)}
         onOpenShortcuts={() => setShortcutsModalOpen(true)}
         onOpenProModal={() => setProModalOpen(true)}
@@ -829,6 +890,10 @@ export default function App() {
               onOpenPicker={handleOpenPicker}
               onOpenPdfTool={() => setActiveTool('pdf')}
               onOpenProModal={() => setProModalOpen(true)}
+              onOpenTour={handleOpenTour}
+              onTrySamplePhoto={() => void handleTrySamplePhoto()}
+              onTrySamplePdf={() => void handleTrySamplePdf()}
+              onTryBrokenJson={handleTryBrokenJson}
             />
           ) : (
             <main className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -920,6 +985,7 @@ export default function App() {
           <Suspense fallback={lazyFallback}>
             <CodeStudioView
               isPro={isPro}
+              initialSnippet={codeSample}
               t={t}
               onOpenProModal={() => setProModalOpen(true)}
               onNotify={showToast}
@@ -1006,16 +1072,29 @@ export default function App() {
         onClose={() => setShortcutsModalOpen(false)}
       />
 
+      <HowItWorksModal
+        isOpen={tourOpen}
+        initialStep={tourStep}
+        isMac={isMac}
+        onClose={() => setTourOpen(false)}
+        onTrySamplePhoto={() => void handleTrySamplePhoto()}
+        onTrySamplePdf={() => void handleTrySamplePdf()}
+        onTryBrokenJson={handleTryBrokenJson}
+      />
+
       <CommandPalette
         isOpen={commandOpen}
         isMac={isMac}
         isPro={isPro}
+        themeId={themeId}
         presets={allPresets}
         t={t}
         onClose={() => setCommandOpen(false)}
+        onSelectTheme={handleSelectTheme}
         onSelectTool={setActiveTool}
         onSelectPreset={handleSelectPreset}
         onOpenPicker={handleOpenPicker}
+        onOpenTour={() => handleOpenTour(0)}
         onToggleStripExif={() => {
           if (!isPro) {
             setProModalOpen(true);

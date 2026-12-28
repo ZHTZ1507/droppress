@@ -1,5 +1,5 @@
 import { Check, Copy, Lock, Wand2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   autoRepairCss,
   autoRepairHtml,
@@ -19,6 +19,7 @@ import { fmt, type Translations } from '../lib/i18n';
 
 interface CodeStudioViewProps {
   isPro: boolean;
+  initialSnippet?: { code: string; token: number } | null;
   t: Translations;
   onOpenProModal: () => void;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
@@ -26,7 +27,13 @@ interface CodeStudioViewProps {
 
 type CodeTab = 'format' | 'encode' | 'convert' | 'diff';
 
-export function CodeStudioView({ isPro, t, onOpenProModal, onNotify }: CodeStudioViewProps) {
+export function CodeStudioView({
+  isPro,
+  initialSnippet,
+  t,
+  onOpenProModal,
+  onNotify,
+}: CodeStudioViewProps) {
   const [tab, setTab] = useState<CodeTab>('format');
   const [lang, setLang] = useState<CodeLanguage>('json');
   const [input, setInput] = useState(
@@ -37,6 +44,15 @@ export function CodeStudioView({ isPro, t, onOpenProModal, onNotify }: CodeStudi
   const [diffBefore, setDiffBefore] = useState('const plan = "free";\nconst batch = false;\n');
   const [diffAfter, setDiffAfter] = useState('const plan = "pro";\nconst batch = true;\nconst zip = true;\n');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!initialSnippet) return;
+    setTab('format');
+    setLang('json');
+    setInput(initialSnippet.code);
+    setOutput('');
+    setStatus(null);
+  }, [initialSnippet]);
 
   const diffChunks = useMemo(() => computeLineDiff(diffBefore, diffAfter), [diffBefore, diffAfter]);
 
@@ -112,7 +128,7 @@ export function CodeStudioView({ isPro, t, onOpenProModal, onNotify }: CodeStudi
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-5 sm:p-7">
       <div className="mx-auto w-full max-w-6xl space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>

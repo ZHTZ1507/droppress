@@ -1,0 +1,38 @@
+{
+  "appId": "app.droppress.desktop",
+  "productName": "DropPress",
+  "copyright": "DropPress",
+  "asar": true,
+  "compression": "maximum",
+  "npmRebuild": false,
+  "nodeGypRebuild": false,
+  "directories": {
+    "output": "release",
+    "buildResources": "electron"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/main.cjs",
+    "electron/icon.ico",
+    "package.json",
+    "!node_modules/**/*",
+    "!**/*.map",
+    "!**/*.test.*"
+  ],
+  "extraMetadata": {
+    "main": "electron/main.cjs"
+  },
+  "win": {
+    "icon": "electron/icon.ico",
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "portable": {
+    "artifactName": "DropPress.exe",
+    "unpackDirName": "DropPress"
+  }
+}

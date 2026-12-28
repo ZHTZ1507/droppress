@@ -30,7 +30,7 @@ export function FooterBar({ t, onOpenProModal, onOpenShortcuts }: FooterBarProps
 
   return (
     <>
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] bg-[#0B0D10] px-5 py-2.5 text-[12px] text-[#7D8798] sm:px-6">
+      <footer className="dp-footer flex flex-wrap items-center justify-between gap-3 border-t px-5 py-2.5 text-[12px] backdrop-blur-xl sm:px-6">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span>{t.localOnly}</span>
           {!isOnline && (
