@@ -322,6 +322,30 @@ export interface Translations {
   proFeatSuiteFree: string;
   proFeatSuitePro: string;
 
+  paywallHeadline: string;
+  paywallSub: string;
+  paywallFeat1Title: string;
+  paywallFeat1Desc: string;
+  paywallFeat2Title: string;
+  paywallFeat2Desc: string;
+  paywallFeat3Title: string;
+  paywallFeat3Desc: string;
+  paywallFeat4Title: string;
+  paywallFeat4Desc: string;
+  paywallBestValue: string;
+  paywallLifetimeTitle: string;
+  paywallLifetimeSub: string;
+  paywallLifetimeUnit: string;
+  paywallMonthlyTitle: string;
+  paywallMonthlySub: string;
+  paywallMonthlyUnit: string;
+  paywallCtaLifetime: string;
+  paywallCtaMonthly: string;
+  paywallTrustLine: string;
+  paywallAlreadyPurchased: string;
+  paywallActivateBtn: string;
+  paywallAriaPlans: string;
+
   compareOriginal: string;
   compareOutput: string;
 
@@ -368,6 +392,103 @@ export interface Translations {
   toastProUnlocked: string;
   toastLicenseRemoved: string;
   toastSavedPreset: string;
+
+  // Video & GIF Shrinker mode
+  navVideo: string;
+  videoTitle: string;
+  videoSub: string;
+  videoDropPrompt: string;
+  videoDropSub: string;
+  videoTrimTitle: string;
+  videoTrimStart: string;
+  videoTrimEnd: string;
+  videoClipDuration: string;
+  videoShrinkBtn: string;
+  videoShrinking: string;
+  videoTargetCustom: string;
+  videoFpsCap: string;
+  videoSaveFrame: string;
+  videoReadyToast: string;
+  videoReplaceFile: string;
+
+  // Command Palette (Ctrl+K / Cmd+K)
+  cmdPlaceholder: string;
+  cmdOpenPalette: string;
+  cmdEmpty: string;
+  cmdGroupModes: string;
+  cmdGroupPresets: string;
+  cmdGroupActions: string;
+  cmdActionFiles: string;
+  cmdActionExif: string;
+  cmdActionPro: string;
+  cmdActionPresets: string;
+  cmdActionShortcuts: string;
+  cmdNavHint: string;
+  cmdSelectHint: string;
+
+  // Loupe comparison & anti-sharing license seats
+  compareLoupe: string;
+  compareSplit: string;
+  compareLoupeHint: string;
+  proDeviceUsageLabel: string;
+  proDeviceNameLabel: string;
+  proLemonCached: string;
+  proDeactivateHint: string;
+
+  // Toolbox & Web Directory
+  navToolbox: string;
+  toolboxTitle: string;
+  toolboxSub: string;
+  toolboxSearchPlaceholder: string;
+  toolboxAllTab: string;
+  toolboxCatFiles: string;
+  toolboxCatDesign: string;
+  toolboxCatDocs: string;
+  toolboxCatAi: string;
+  toolboxCatOps: string;
+  toolboxCatDirectories: string;
+  toolboxPinnedHeading: string;
+  toolboxPinLimitFree: string;
+  toolboxNoPins: string;
+  toolboxPinAction: string;
+  toolboxUnpinAction: string;
+  toolboxPinLimitToast: string;
+  toolboxOpenTool: string;
+  toolboxEmptySearch: string;
+  toolboxStacksHeading: string;
+  toolboxLaunchStack: string;
+  toolboxNewStack: string;
+  toolboxAddCustom: string;
+  toolboxExportJson: string;
+  toolboxImportJson: string;
+  toolboxCustomName: string;
+  toolboxCustomUrl: string;
+  toolboxCustomDesc: string;
+  toolboxCustomTags: string;
+  toolboxCustomCategory: string;
+  toolboxSaveTool: string;
+  toolboxInvalidUrl: string;
+  toolboxStackName: string;
+  toolboxStackPick: string;
+  toolboxSaveStack: string;
+  toolboxLaunchedToast: string;
+  toolboxExportedToast: string;
+  toolboxImportedToast: string;
+  toolboxImportFailed: string;
+  toolboxCustomAddedToast: string;
+  toolboxStackSavedToast: string;
+  toolboxPopupHint: string;
+
+  // Smart Next Step chips
+  nextStepsLabel: string;
+  nextEditCapcut: string;
+  nextRemoveUnscreen: string;
+  nextSendWeTransfer: string;
+  nextDesignCanva: string;
+  nextCleanRemoveBg: string;
+  nextSaveDrive: string;
+  nextOrganizeNotion: string;
+  nextStoreDropbox: string;
 }
 
 export function fmt(template: string, vars: Record<string, string | number>): string {

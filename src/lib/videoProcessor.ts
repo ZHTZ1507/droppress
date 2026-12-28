@@ -114,7 +114,14 @@ export async function shrinkVideoFile(
 
     if (signal?.aborted) throw new Error('Compression canceled.');
 
-    const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 5;
+    const fullDuration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 5;
+    const clipStart = Math.max(0, Math.min(settings.trimStart ?? 0, Math.max(0, fullDuration - 0.5)));
+    const rawClipEnd =
+      typeof settings.trimEnd === 'number' && settings.trimEnd > clipStart
+        ? Math.min(settings.trimEnd, fullDuration)
+        : fullDuration;
+    const duration = Math.max(0.5, rawClipEnd - clipStart);
+
     const plan = calculateTwoPassBitrate({
       targetSizeMb: settings.targetSizeMb,
       durationSeconds: duration,
@@ -187,8 +194,15 @@ export async function shrinkVideoFile(
     };
     signal?.addEventListener('abort', onAbort, { once: true });
 
+    video.currentTime = clipStart;
+    if (clipStart > 0.05) {
+      await new Promise<void>((resolve) => {
+        video.onseeked = () => resolve();
+        window.setTimeout(resolve, 600);
+      });
+    }
+
     recorder.start(250);
-    video.currentTime = 0;
 
     // Keep element quiet while still allowing audio track capture
     video.volume = hasAudioTrack ? 0.01 : 0;
@@ -196,17 +210,25 @@ export async function shrinkVideoFile(
       throw new Error('Browser blocked media playback during encoding. Click Shrink again.');
     });
 
+    let finishTrim: (() => void) | null = null;
     const drawLoop = () => {
       if (signal?.aborted) return;
       if (video.ended || video.paused) return;
+      if (video.currentTime >= rawClipEnd - 0.04) {
+        video.pause();
+        finishTrim?.();
+        return;
+      }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const pct = Math.min(96, Math.round((video.currentTime / duration) * 96));
+      const elapsed = Math.max(0, video.currentTime - clipStart);
+      const pct = Math.min(96, Math.round((elapsed / duration) * 96));
       onProgress?.(pct);
       rafId = requestAnimationFrame(drawLoop);
     };
     drawLoop();
 
     await new Promise<void>((resolve) => {
+      finishTrim = resolve;
       video.onended = () => resolve();
       if (signal) {
         signal.addEventListener('abort', () => resolve(), { once: true });

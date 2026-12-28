@@ -68,6 +68,8 @@ export interface VideoSettings {
   maxHeight: 0 | 1080 | 720 | 480;
   fps: 0 | 30 | 24;
   muteAudio: boolean;
+  trimStart?: number;
+  trimEnd?: number;
 }
 
 export interface Preset {
@@ -89,8 +91,18 @@ export interface LicensePayload {
   iat: number;
 }
 
+export interface LicenseActivationMeta {
+  provider: 'ecdsa' | 'lemonsqueezy';
+  instanceId?: string;
+  instanceName?: string;
+  activationLimit?: number;
+  activationUsage?: number;
+  variantName?: string;
+}
+
 export interface VerifiedLicense {
   key: string;
   payload: LicensePayload;
   verifiedAt: number;
+  activation?: LicenseActivationMeta;
 }

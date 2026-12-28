@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { CommandPalette } from './components/CommandPalette';
 import { CompareModal } from './components/CompareModal';
 import { DropzoneEmpty } from './components/DropzoneEmpty';
 import { FileQueue } from './components/FileQueue';
@@ -32,8 +33,10 @@ import {
 import { probeImageDimensions, processImageFile } from './lib/imageProcessor';
 import {
   clearStoredLicenseKey,
+  deactivateLicenseKey,
+  loadCachedLicense,
   loadStoredLicenseKey,
-  saveStoredLicenseKey,
+  saveCachedLicense,
   verifyLicenseKey,
 } from './lib/license';
 import { mergePdfFiles, optimizeSinglePdf, probePdfPageCount } from './lib/pdfProcessor';
@@ -56,6 +59,9 @@ import { extractVideoPosterFrame, probeVideoMetadata, shrinkVideoFile } from './
 import { exportBatchAsZip, triggerDownload } from './lib/zipExporter';
 
 // Lazy-loaded tool modules so initial app load remains instant
+const VideoShrinkerView = lazy(() =>
+  import('./components/VideoShrinkerView').then((m) => ({ default: m.VideoShrinkerView }))
+);
 const PdfToolkitView = lazy(() =>
   import('./components/PdfToolkitView').then((m) => ({ default: m.PdfToolkitView }))
 );
@@ -67,6 +73,9 @@ const CodeStudioView = lazy(() =>
 );
 const QuickUtilsView = lazy(() =>
   import('./components/QuickUtilsView').then((m) => ({ default: m.QuickUtilsView }))
+);
+const ToolboxView = lazy(() =>
+  import('./components/ToolboxView').then((m) => ({ default: m.ToolboxView }))
 );
 
 interface ToastState {
@@ -127,6 +136,7 @@ export default function App() {
   const [activePresetId, setActivePresetId] = useState<string | null>('discord-10');
 
   const [license, setLicense] = useState<VerifiedLicense | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
   const [presetsModalOpen, setPresetsModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
@@ -164,8 +174,13 @@ export default function App() {
     document.documentElement.lang = resolvedLocale;
   }, [resolvedLocale]);
 
-  // Re-verify persisted offline ECDSA license key on boot
+  // Restore cached Lemon Squeezy activation or re-verify persisted offline ECDSA key on boot
   useEffect(() => {
+    const cached = loadCachedLicense();
+    if (cached && cached.activation?.provider === 'lemonsqueezy') {
+      setLicense(cached);
+      return;
+    }
     const stored = loadStoredLicenseKey();
     if (!stored) return;
     verifyLicenseKey(stored).then((res) => {
@@ -651,7 +666,14 @@ export default function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+        return;
+      }
+
       if (e.key === 'Escape') {
+        setCommandOpen(false);
         setProModalOpen(false);
         setPresetsModalOpen(false);
         setShortcutsModalOpen(false);
@@ -663,6 +685,7 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         if (
           activeTool === 'media' &&
+          !commandOpen &&
           !proModalOpen &&
           !presetsModalOpen &&
           !shortcutsModalOpen &&
@@ -693,22 +716,23 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, handleOpenPicker, handleProcessAll, presetsModalOpen, proModalOpen, shortcutsModalOpen]);
+  }, [activeTool, commandOpen, handleOpenPicker, handleProcessAll, presetsModalOpen, proModalOpen, shortcutsModalOpen]);
 
   const handleActivateLicense = useCallback(
     (verified: VerifiedLicense) => {
       setLicense(verified);
-      saveStoredLicenseKey(verified.key);
+      saveCachedLicense(verified);
       showToast('success', t.toastProUnlocked);
     },
     [showToast, t.toastProUnlocked]
   );
 
   const handleDeactivateLicense = useCallback(() => {
+    const prev = license;
     setLicense(null);
-    clearStoredLicenseKey();
+    void deactivateLicenseKey(prev);
     showToast('info', t.toastLicenseRemoved);
-  }, [showToast, t.toastLicenseRemoved]);
+  }, [license, showToast, t.toastLicenseRemoved]);
 
   const handleSaveCustomPreset = useCallback(
     (name: string, category: 'all' | 'image' | 'video') => {
@@ -751,13 +775,13 @@ export default function App() {
   );
 
   const lazyFallback = (
-    <div className="flex flex-1 items-center justify-center bg-[#0B0D10] text-[#8B95A7]">
+    <div className="flex flex-1 items-center justify-center bg-transparent text-[#8B95A7]">
       <Loader2 className="h-5 w-5 animate-spin text-[#60A5FA]" aria-hidden="true" />
     </div>
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B0D10] text-[#EEF0F4]">
+    <div className="flex min-h-screen flex-col bg-transparent text-[#EEF0F4]">
       <input
         id="droppress-file-input"
         ref={fileInputRef}
@@ -775,12 +799,14 @@ export default function App() {
         license={license}
         localePref={localePref}
         resolvedLocale={resolvedLocale}
+        isMac={isMac}
         t={t}
         onChangeLocale={handleChangeLocale}
         onResetToDropzone={() => {
           setActiveTool('media');
           if (items.length > 0) handleClearAll();
         }}
+        onOpenCommandPalette={() => setCommandOpen(true)}
         onOpenPresets={() => setPresetsModalOpen(true)}
         onOpenShortcuts={() => setShortcutsModalOpen(true)}
         onOpenProModal={() => setProModalOpen(true)}
@@ -856,6 +882,17 @@ export default function App() {
             </main>
           ))}
 
+        {activeTool === 'video' && (
+          <Suspense fallback={lazyFallback}>
+            <VideoShrinkerView
+              isPro={isPro}
+              t={t}
+              onOpenProModal={() => setProModalOpen(true)}
+              onNotify={showToast}
+            />
+          </Suspense>
+        )}
+
         {activeTool === 'pdf' && (
           <Suspense fallback={lazyFallback}>
             <PdfToolkitView
@@ -892,6 +929,17 @@ export default function App() {
         {activeTool === 'utils' && (
           <Suspense fallback={lazyFallback}>
             <QuickUtilsView
+              isPro={isPro}
+              t={t}
+              onOpenProModal={() => setProModalOpen(true)}
+              onNotify={showToast}
+            />
+          </Suspense>
+        )}
+
+        {activeTool === 'toolbox' && (
+          <Suspense fallback={lazyFallback}>
+            <ToolboxView
               isPro={isPro}
               t={t}
               onOpenProModal={() => setProModalOpen(true)}
@@ -955,6 +1003,29 @@ export default function App() {
         isMac={isMac}
         t={t}
         onClose={() => setShortcutsModalOpen(false)}
+      />
+
+      <CommandPalette
+        isOpen={commandOpen}
+        isMac={isMac}
+        isPro={isPro}
+        presets={allPresets}
+        t={t}
+        onClose={() => setCommandOpen(false)}
+        onSelectTool={setActiveTool}
+        onSelectPreset={handleSelectPreset}
+        onOpenPicker={handleOpenPicker}
+        onToggleStripExif={() => {
+          if (!isPro) {
+            setProModalOpen(true);
+            return;
+          }
+          setImageSettings((prev) => ({ ...prev, stripMetadata: !prev.stripMetadata }));
+          setActiveTool('media');
+        }}
+        onOpenPresets={() => setPresetsModalOpen(true)}
+        onOpenShortcuts={() => setShortcutsModalOpen(true)}
+        onOpenProModal={() => setProModalOpen(true)}
       />
 
       {toast && (

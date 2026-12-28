@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Columns2,
   Download,
+  ExternalLink,
   FileImage,
   FileText,
   Film,
@@ -16,6 +17,7 @@ import {
 import { useState } from 'react';
 import { computeSavings, formatBytes, formatDuration } from '../lib/format';
 import { getKindDisplayLabel, type Translations } from '../lib/i18n';
+import { getNextStepSuggestions } from '../lib/toolboxData';
 import type { DropItem } from '../lib/types';
 
 interface FileQueueProps {
@@ -347,6 +349,30 @@ export function FileQueue({
             );
           })}
         </ul>
+
+        {completed.length > 0 && (() => {
+          const suggestions = getNextStepSuggestions(completed[completed.length - 1].kind);
+          if (suggestions.length === 0) return null;
+          return (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-[#10141B]/90 px-4 py-2.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#7D8798]">
+                {t.nextStepsLabel}:
+              </span>
+              {suggestions.map((chip) => (
+                <a
+                  key={chip.toolId}
+                  href={chip.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.1] bg-[#161B24] px-2.5 text-[11.5px] font-medium text-[#EEF0F4] transition-colors hover:border-[#3B82F6]/45 hover:text-white"
+                >
+                  {t[chip.labelKey]}
+                  <ExternalLink className="h-3 w-3 text-[#60A5FA]" aria-hidden="true" />
+                </a>
+              ))}
+            </div>
+          );
+        })()}
       </div>
     </section>
   );

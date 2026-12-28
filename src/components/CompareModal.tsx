@@ -1,5 +1,5 @@
-import { Download, X } from 'lucide-react';
-import { useState } from 'react';
+import { Columns2, Download, Search, X } from 'lucide-react';
+import { useState, type PointerEvent } from 'react';
 import { computeSavings, formatBytes } from '../lib/format';
 import type { Translations } from '../lib/i18n';
 import type { DropItem } from '../lib/types';
@@ -13,25 +13,42 @@ interface CompareModalProps {
 
 export function CompareModal({ item, t, onClose, onDownload }: CompareModalProps) {
   const [split, setSplit] = useState(50);
+  const [mode, setMode] = useState<'split' | 'loupe'>('split');
+  const [loupe, setLoupe] = useState<{ x: number; y: number; visible: boolean }>({
+    x: 50,
+    y: 50,
+    visible: false,
+  });
 
   if (!item || !item.output) return null;
   const savings = computeSavings(item.file.size, item.output.size);
 
+  const updateLoupe = (e: PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+    setLoupe({ x, y, visible: true });
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="compare-title"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#12151A] shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#101318]/95 shadow-[0_24px_80px_-16px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] px-5 py-4">
           <div className="min-w-0">
-            <h2 id="compare-title" className="truncate font-display text-[16px] font-semibold text-[#EEF0F4]">
+            <h2
+              id="compare-title"
+              className="truncate font-display text-[16px] font-semibold text-[#F5F7FA]"
+            >
               {item.file.name}
             </h2>
             <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-[#98A2B3]">
@@ -48,10 +65,38 @@ export function CompareModal({ item, t, onClose, onDownload }: CompareModalProps
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {/* Split / 2.5× Loupe Mode Toggle */}
+            <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#090B0F] p-0.5">
+              <button
+                type="button"
+                onClick={() => setMode('split')}
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition-colors ${
+                  mode === 'split'
+                    ? 'bg-[#1A202B] text-[#F5F7FA]'
+                    : 'text-[#7D8798] hover:text-[#CBD2DC]'
+                }`}
+              >
+                <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.compareSplit}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('loupe')}
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium transition-colors ${
+                  mode === 'loupe'
+                    ? 'bg-[#1A202B] text-[#F5F7FA]'
+                    : 'text-[#7D8798] hover:text-[#CBD2DC]'
+                }`}
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.compareLoupe}
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => onDownload(item)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#3B82F6] px-3 text-[12px] font-semibold text-white hover:bg-[#60A5FA]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#3B82F6] px-3 text-[12px] font-semibold text-white transition-colors hover:bg-[#4F92FF]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {t.saveOutput}
@@ -60,58 +105,94 @@ export function CompareModal({ item, t, onClose, onDownload }: CompareModalProps
               type="button"
               onClick={onClose}
               aria-label={t.dismissMessage}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#7D8798] hover:bg-white/[0.06] hover:text-[#EEF0F4]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#7D8798] transition-colors hover:bg-white/[0.08] hover:text-[#F5F7FA]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-hidden bg-[#0B0D10] p-4 sm:p-6">
-          <div className="relative flex max-h-[60vh] w-full max-w-3xl items-center justify-center overflow-hidden rounded-lg border border-white/[0.08] bg-[#12151A]">
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-hidden bg-[#080A0D] p-4 sm:p-6">
+          <div
+            onPointerMove={mode === 'loupe' ? updateLoupe : undefined}
+            onPointerEnter={mode === 'loupe' ? updateLoupe : undefined}
+            onPointerLeave={
+              mode === 'loupe' ? () => setLoupe((l) => ({ ...l, visible: false })) : undefined
+            }
+            className={`relative flex max-h-[60vh] w-full max-w-3xl items-center justify-center overflow-hidden rounded-xl border border-white/[0.1] bg-[#101318] ${
+              mode === 'loupe' ? 'cursor-crosshair' : ''
+            }`}
+          >
             {/* Processed output underneath */}
             <img
               src={item.output.url}
               alt="Compressed output"
               className="block max-h-[60vh] w-full object-contain select-none"
             />
-            {/* Original clipped overlay */}
-            <div
-              className="absolute inset-0 overflow-hidden"
-              style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
-            >
-              <img
-                src={item.previewUrl}
-                alt="Original input"
-                className="block h-full w-full object-contain select-none"
-              />
-            </div>
-            {/* Split divider line */}
-            <div
-              className="pointer-events-none absolute inset-y-0 w-0.5 bg-white/90"
-              style={{ left: `${split}%` }}
-            />
-            <span className="pointer-events-none absolute left-3 top-3 rounded bg-black/70 px-2 py-0.5 font-mono-num text-[11px] text-white">
+
+            {mode === 'split' ? (
+              <>
+                <div
+                  className="absolute inset-0 overflow-hidden"
+                  style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
+                >
+                  <img
+                    src={item.previewUrl}
+                    alt="Original input"
+                    className="block h-full w-full object-contain select-none"
+                  />
+                </div>
+                <div
+                  className="pointer-events-none absolute inset-y-0 w-0.5 bg-white/90 shadow-[0_0_12px_rgba(255,255,255,0.65)]"
+                  style={{ left: `${split}%` }}
+                />
+              </>
+            ) : (
+              loupe.visible && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute h-40 w-40 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-full border-2 border-[#60A5FA] shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
+                  style={{
+                    left: `${loupe.x}%`,
+                    top: `${loupe.y}%`,
+                    backgroundImage: `url("${item.output.url}")`,
+                    backgroundRepeat: 'no-repeat',
+                    backgroundSize: '250%',
+                    backgroundPosition: `${loupe.x}% ${loupe.y}%`,
+                  }}
+                >
+                  <span className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-black/75 px-1.5 py-0.5 font-mono-num text-[9.5px] font-semibold text-[#93C5FD]">
+                    2.5×
+                  </span>
+                </div>
+              )
+            )}
+
+            <span className="pointer-events-none absolute left-3 top-3 rounded-md border border-white/[0.1] bg-black/70 px-2 py-0.5 font-mono-num text-[11px] text-white backdrop-blur-sm">
               {t.compareOriginal} · {formatBytes(item.file.size)}
             </span>
-            <span className="pointer-events-none absolute right-3 top-3 rounded bg-black/70 px-2 py-0.5 font-mono-num text-[11px] text-[#4ADE80]">
+            <span className="pointer-events-none absolute right-3 top-3 rounded-md border border-[#22C55E]/25 bg-black/70 px-2 py-0.5 font-mono-num text-[11px] text-[#4ADE80] backdrop-blur-sm">
               {t.compareOutput} · {formatBytes(item.output.size)}
             </span>
           </div>
 
-          <div className="flex w-full max-w-md items-center gap-3">
-            <span className="text-[12px] text-[#7D8798]">{t.compareOriginal}</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={split}
-              onChange={(e) => setSplit(Number(e.target.value))}
-              aria-label={t.compare}
-              className="dp-slider"
-            />
-            <span className="text-[12px] text-[#98A2B3]">{t.compareOutput}</span>
-          </div>
+          {mode === 'split' ? (
+            <div className="flex w-full max-w-md items-center gap-3">
+              <span className="text-[12px] text-[#7D8798]">{t.compareOriginal}</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={split}
+                onChange={(e) => setSplit(Number(e.target.value))}
+                aria-label={t.compare}
+                className="dp-slider"
+              />
+              <span className="text-[12px] text-[#98A2B3]">{t.compareOutput}</span>
+            </div>
+          ) : (
+            <p className="text-[12px] text-[#8C96A6]">{t.compareLoupeHint}</p>
+          )}
         </div>
       </div>
     </div>

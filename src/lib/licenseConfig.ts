@@ -1,3 +1,7 @@
+export const LICENSE_PREFIX = 'DROP-PRO-';
+
+export const LICENSE_STORAGE_KEY = 'droppress.license.v1';
+
 export const PUBLIC_VERIFICATION_JWK: JsonWebKey = {
   kty: 'EC',
   crv: 'P-256',
