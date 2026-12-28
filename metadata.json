@@ -1,0 +1,6 @@
+{
+  "name": "DropPress",
+  "description": "Local-first universal file and media dropzone for instant offline image conversion, PDF merging, and target-MB video shrinking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
