@@ -457,6 +457,16 @@ export const LOCALE_EN: Translations = {
   nextSaveDrive: 'Save to Google Drive',
   nextOrganizeNotion: 'Organize in Notion',
   nextStoreDropbox: 'Store in Dropbox',
+
+  betaPill: 'Public Beta · All Pro Tools Free',
+  betaFooterLink: 'Public Beta',
+  betaBadge: 'Public Beta',
+  betaModalTitle: 'Public Beta Access',
+  betaModalDesc: 'DropPress is currently in Open Public Beta — enjoy unlimited access to all Pro tools 100% free while we refine the suite.',
+  betaAllUnlocked: 'Unlocked for all visitors during beta',
+  betaFeedbackBtn: 'Star & Share Feedback on GitHub',
+  betaSupporterToggle: 'Have an Early Supporter License Key?',
+  betaTrustLine: '100% Local · No Account · Zero Cloud Uploads',
 };
 
 export const LOCALE_TL: Translations = {
@@ -916,6 +926,16 @@ export const LOCALE_TL: Translations = {
   nextSaveDrive: 'I-save sa Google Drive',
   nextOrganizeNotion: 'Ayusin sa Notion',
   nextStoreDropbox: 'Itabi sa Dropbox',
+
+  betaPill: 'Public Beta · Libre ang Lahat ng Pro',
+  betaFooterLink: 'Public Beta',
+  betaBadge: 'Public Beta',
+  betaModalTitle: 'Public Beta Access',
+  betaModalDesc: 'Nasa Open Public Beta ang DropPress — gamitin nang walang limitasyon ang lahat ng Pro tools nang 100% libre habang pinapahusay namin ang app.',
+  betaAllUnlocked: 'Bukas sa lahat habang nasa beta',
+  betaFeedbackBtn: 'Mag-star at Magbigay ng Feedback sa GitHub',
+  betaSupporterToggle: 'May Early Supporter License Key ka ba?',
+  betaTrustLine: '100% Lokal · Walang Account · Walang Cloud Upload',
 };
 
 export const LOCALE_ZH: Translations = {
@@ -1375,6 +1395,16 @@ export const LOCALE_ZH: Translations = {
   nextSaveDrive: '保存到 Google Drive',
   nextOrganizeNotion: '整理到 Notion',
   nextStoreDropbox: '存到 Dropbox',
+
+  betaPill: '公开测试版 · 全部 Pro 工具免费',
+  betaFooterLink: '公开测试版',
+  betaBadge: '公开测试版',
+  betaModalTitle: '公开测试版访问权限',
+  betaModalDesc: 'DropPress 目前处于公开测试阶段——在我们持续打磨工具套件期间，您可 100% 免费无限制使用全部 Pro 功能。',
+  betaAllUnlocked: '测试期间面向所有访客免费开放',
+  betaFeedbackBtn: '在 GitHub 点赞与反馈建议',
+  betaSupporterToggle: '拥有早期支持者许可证密钥？',
+  betaTrustLine: '100% 本地运行 · 无需账号 · 零云端上传',
 };
 
 export const LOCALE_ES: Translations = {
@@ -1834,4 +1864,14 @@ export const LOCALE_ES: Translations = {
   nextSaveDrive: 'Guardar en Google Drive',
   nextOrganizeNotion: 'Organizar en Notion',
   nextStoreDropbox: 'Guardar en Dropbox',
+
+  betaPill: 'Beta Pública · Todo Pro Gratis',
+  betaFooterLink: 'Beta Pública',
+  betaBadge: 'Beta Pública',
+  betaModalTitle: 'Acceso a la Beta Pública',
+  betaModalDesc: 'DropPress está en Beta Pública abierta — disfruta acceso ilimitado a todas las herramientas Pro 100% gratis mientras pulimos la suite.',
+  betaAllUnlocked: 'Desbloqueado para todos durante la beta',
+  betaFeedbackBtn: 'Dar estrella y enviar feedback en GitHub',
+  betaSupporterToggle: '¿Tienes una clave de patrocinador anticipado?',
+  betaTrustLine: '100% Local · Sin cuenta · Sin subidas a la nube',
 };

@@ -1,23 +1,30 @@
 import {
   AlertCircle,
   ArrowRight,
+  Check,
   ChevronDown,
   Crown,
+  ExternalLink,
   FileStack,
   FolderArchive,
   Gauge,
   KeyRound,
   ShieldCheck,
+  Sparkles,
+  Star,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Translations } from '../lib/i18n';
 import { activateLicenseKey, MAX_DEVICES_PER_LICENSE } from '../lib/license';
+import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
 import type { VerifiedLicense } from '../lib/types';
 
 // Paste your Gumroad or Lemon Squeezy checkout links below.
 export const LIFETIME_CHECKOUT_URL = 'https://your-store.lemonsqueezy.com/checkout/droppress-lifetime';
 export const MONTHLY_CHECKOUT_URL = 'https://your-store.lemonsqueezy.com/checkout/droppress-monthly';
+// Paste your GitHub repo or feedback form link below.
+export const BETA_FEEDBACK_URL = 'https://github.com';
 
 type PlanId = 'lifetime' | 'monthly';
 
@@ -111,15 +118,24 @@ export function ProModal({ isOpen, license, t, onClose, onActivate, onDeactivate
         {/* Subtle ambient top glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 left-1/2 h-48 w-80 -translate-x-1/2 rounded-full bg-[#3B82F6]/20 blur-3xl"
+          className={`pointer-events-none absolute -top-24 left-1/2 h-48 w-80 -translate-x-1/2 rounded-full blur-3xl ${
+            IS_PUBLIC_BETA && !license ? 'bg-[#22C55E]/15' : 'bg-[#3B82F6]/20'
+          }`}
         />
 
         {/* Minimalist Top Bar */}
         <div className="relative flex items-center justify-center px-6 pt-5 pb-1">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#60A5FA]/30 bg-[#3B82F6]/[0.14] px-3 py-1 text-[11.5px] font-semibold tracking-wide text-[#93C5FD]">
-            <Crown className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
-            <span>{t.proBadge}</span>
-          </div>
+          {IS_PUBLIC_BETA && !license ? (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#22C55E]/30 bg-[#22C55E]/[0.12] px-3 py-1 text-[11.5px] font-semibold tracking-wide text-[#86EFAC]">
+              <Sparkles className="h-3.5 w-3.5 text-[#4ADE80]" aria-hidden="true" />
+              <span>{t.betaBadge}</span>
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#60A5FA]/30 bg-[#3B82F6]/[0.14] px-3 py-1 text-[11.5px] font-semibold tracking-wide text-[#93C5FD]">
+              <Crown className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
+              <span>{t.proBadge}</span>
+            </div>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -205,6 +221,134 @@ export function ProModal({ isOpen, license, t, onClose, onActivate, onDeactivate
                   >
                     {t.proRemoveLicense}
                   </button>
+                </div>
+              </div>
+            </div>
+          ) : IS_PUBLIC_BETA ? (
+            <div className="space-y-4">
+              {/* Public Beta Hero */}
+              <div className="px-1 text-center">
+                <h2
+                  id="pro-modal-title"
+                  className="font-display text-[24px] font-bold leading-[1.16] tracking-[-0.025em] text-[#F5F7FA] sm:text-[26px]"
+                >
+                  {t.betaModalTitle}
+                </h2>
+                <p className="mx-auto mt-2.5 max-w-[395px] text-[13.5px] leading-relaxed text-[#98A2B3]">
+                  {t.betaModalDesc}
+                </p>
+              </div>
+
+              {/* Unlocked Pro Tools Summary */}
+              <div className="rounded-2xl border border-[#22C55E]/20 bg-[#22C55E]/[0.04] p-3.5">
+                <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#86EFAC]">
+                  {t.betaAllUnlocked}
+                </p>
+                <ul className="space-y-2.5">
+                  {benefits.map(({ title, desc }) => (
+                    <li key={title} className="flex items-start gap-2.5">
+                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#22C55E]/15 text-[#4ADE80]">
+                        <Check className="h-3 w-3 stroke-[2.5]" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold leading-snug text-[#EEF0F4]">
+                          {title}
+                        </p>
+                        <p className="mt-0.5 text-[12px] leading-snug text-[#8C96A6]">
+                          {desc}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Feedback / GitHub Star Link */}
+              <div className="space-y-2.5 pt-0.5">
+                <a
+                  href={BETA_FEEDBACK_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/[0.14] bg-white/[0.06] px-5 text-[13.5px] font-semibold text-[#F5F7FA] transition-all hover:border-white/[0.25] hover:bg-white/[0.1] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4ADE80]"
+                >
+                  <Star className="h-4 w-4 text-[#FBBF24]" aria-hidden="true" />
+                  <span>{t.betaFeedbackBtn}</span>
+                  <ExternalLink
+                    className="h-3.5 w-3.5 text-[#8C96A6] transition-transform group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </a>
+                <p className="text-center text-[11px] font-medium tracking-[0.01em] text-[#7D8798]">
+                  {t.betaTrustLine}
+                </p>
+              </div>
+
+              {/* Expandable Early Supporter Offline License Key Activation */}
+              <div className="border-t border-white/[0.08] pt-3.5">
+                <button
+                  type="button"
+                  onClick={() => setShowKeyForm((prev) => !prev)}
+                  aria-expanded={showKeyForm}
+                  className="mx-auto flex items-center gap-1.5 text-[12px] font-medium text-[#98A2B3] transition-colors hover:text-[#EEF0F4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
+                >
+                  <KeyRound className="h-3.5 w-3.5 text-[#4ADE80]" aria-hidden="true" />
+                  <span>{t.betaSupporterToggle}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                      showKeyForm ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                <div
+                  className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                    showKeyForm ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <form ref={keyFormRef} onSubmit={handleSubmit} className="space-y-2 pt-3">
+                      <label htmlFor="beta-license-key-input" className="sr-only">
+                        {t.proEnterKeyLabel}
+                      </label>
+                      <textarea
+                        id="beta-license-key-input"
+                        rows={2}
+                        tabIndex={showKeyForm ? 0 : -1}
+                        value={keyInput}
+                        onChange={(e) => {
+                          setKeyInput(e.target.value);
+                          if (error) setError(null);
+                        }}
+                        placeholder="DROP-PRO-eyJ2IjoxLCJ0aWVyIjoicHJvIi..."
+                        className="font-mono-num w-full resize-none rounded-xl border border-white/[0.12] bg-[#0B0D10] p-3 text-[12px] leading-relaxed text-[#EEF0F4] placeholder-[#5B6474] focus:border-[#22C55E] focus:outline-none"
+                      />
+
+                      {error && (
+                        <p className="flex items-start gap-1.5 text-[12px] text-[#F87171]">
+                          <AlertCircle
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{error}</span>
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[11px] leading-snug text-[#7D8798]">
+                          {t.proVerifyHint}
+                        </span>
+                        <button
+                          type="submit"
+                          disabled={verifying}
+                          tabIndex={showKeyForm ? 0 : -1}
+                          className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-[#22C55E] px-4 text-[12.5px] font-semibold text-[#052E16] transition-colors hover:bg-[#4ADE80] disabled:opacity-50"
+                        >
+                          {verifying ? t.proVerifying : t.paywallActivateBtn}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
               </div>
             </div>

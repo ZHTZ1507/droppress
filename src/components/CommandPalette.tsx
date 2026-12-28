@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPresetDisplay, type Translations } from '../lib/i18n';
+import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
 import type { Preset } from '../lib/types';
 import type { ToolModule } from './Sidebar';
 
@@ -131,8 +132,8 @@ export function CommandPalette({
       {
         id: 'act-pro',
         group: t.cmdGroupActions,
-        label: t.cmdActionPro,
-        icon: Crown,
+        label: IS_PUBLIC_BETA ? t.betaModalTitle : t.cmdActionPro,
+        icon: IS_PUBLIC_BETA ? Sparkles : Crown,
         badge: 'P',
         action: onOpenProModal,
       },

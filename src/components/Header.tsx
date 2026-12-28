@@ -1,10 +1,11 @@
-import { ChevronDown, Globe, Search, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Globe, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import {
   LOCALE_META,
   type LocalePreference,
   type SupportedLocale,
   type Translations,
 } from '../lib/i18n';
+import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
 import type { VerifiedLicense } from '../lib/types';
 
 interface HeaderProps {
@@ -116,6 +117,16 @@ export function Header({
           >
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {t.proActive}
+          </button>
+        ) : IS_PUBLIC_BETA ? (
+          <button
+            type="button"
+            onClick={onOpenProModal}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#22C55E]/30 bg-[#22C55E]/[0.1] px-3 text-[12px] font-semibold text-[#86EFAC] shadow-[0_1px_0_rgba(255,255,255,0.04)_inset] transition-all hover:border-[#22C55E]/50 hover:bg-[#22C55E]/[0.16] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22C55E]"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#4ADE80]" aria-hidden="true" />
+            <span className="hidden sm:inline">{t.betaPill}</span>
+            <span className="sm:hidden">{t.betaBadge}</span>
           </button>
         ) : (
           <button

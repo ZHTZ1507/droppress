@@ -489,6 +489,17 @@ export interface Translations {
   nextSaveDrive: string;
   nextOrganizeNotion: string;
   nextStoreDropbox: string;
+
+  // Open Public Beta mode
+  betaPill: string;
+  betaFooterLink: string;
+  betaBadge: string;
+  betaModalTitle: string;
+  betaModalDesc: string;
+  betaAllUnlocked: string;
+  betaFeedbackBtn: string;
+  betaSupporterToggle: string;
+  betaTrustLine: string;
 }
 
 export function fmt(template: string, vars: Record<string, string | number>): string {

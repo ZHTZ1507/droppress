@@ -457,6 +457,16 @@ export const LOCALE_JA: Translations = {
   nextSaveDrive: 'Google Drive に保存',
   nextOrganizeNotion: 'Notion に整理',
   nextStoreDropbox: 'Dropbox に保存',
+
+  betaPill: 'パブリックベータ · 全 Pro 無料',
+  betaFooterLink: 'パブリックベータ',
+  betaBadge: 'パブリックベータ',
+  betaModalTitle: 'パブリックベータ利用中',
+  betaModalDesc: 'DropPress は現在オープンパブリックベータ中です。機能改善の間、すべての Pro ツールを完全無料・無制限でご利用いただけます。',
+  betaAllUnlocked: 'ベータ期間中は全員に解放中',
+  betaFeedbackBtn: 'GitHub でスター＆フィードバック',
+  betaSupporterToggle: '早期サポーターライセンスキーをお持ちですか？',
+  betaTrustLine: '100% ローカル · アカウント不要 · アップロードなし',
 };
 
 export const LOCALE_KO: Translations = {
@@ -916,6 +926,16 @@ export const LOCALE_KO: Translations = {
   nextSaveDrive: 'Google Drive에 저장',
   nextOrganizeNotion: 'Notion에 정리',
   nextStoreDropbox: 'Dropbox에 보관',
+
+  betaPill: '퍼블릭 베타 · 모든 Pro 무료',
+  betaFooterLink: '퍼블릭 베타',
+  betaBadge: '퍼블릭 베타',
+  betaModalTitle: '퍼블릭 베타 액세스',
+  betaModalDesc: 'DropPress는 현재 오픈 퍼블릭 베타 중입니다. 기능 개선 기간 동안 모든 Pro 도구를 100% 무료로 무제한 이용하세요.',
+  betaAllUnlocked: '베타 기간 동안 모든 방문자에게 해제됨',
+  betaFeedbackBtn: 'GitHub 스타 및 피드백 남기기',
+  betaSupporterToggle: '초기 후원자 라이선스 키가 있으신가요?',
+  betaTrustLine: '100% 로컬 · 계정 불필요 · 클라우드 업로드 없음',
 };
 
 export const LOCALE_FR: Translations = {
@@ -1375,6 +1395,16 @@ export const LOCALE_FR: Translations = {
   nextSaveDrive: 'Enregistrer sur Google Drive',
   nextOrganizeNotion: 'Organiser dans Notion',
   nextStoreDropbox: 'Stocker sur Dropbox',
+
+  betaPill: 'Bêta publique · Tout Pro gratuit',
+  betaFooterLink: 'Bêta publique',
+  betaBadge: 'Bêta publique',
+  betaModalTitle: 'Accès Bêta publique',
+  betaModalDesc: 'DropPress est en Bêta publique ouverte — profitez gratuitement et sans limite de tous les outils Pro pendant l’amélioration de la suite.',
+  betaAllUnlocked: 'Débloqué pour tous pendant la bêta',
+  betaFeedbackBtn: 'Soutenir et donner un avis sur GitHub',
+  betaSupporterToggle: 'Vous avez une clé de soutien anticipé ?',
+  betaTrustLine: '100 % local · Sans compte · Zéro envoi cloud',
 };
 
 export const LOCALE_DE: Translations = {
@@ -1834,4 +1864,14 @@ export const LOCALE_DE: Translations = {
   nextSaveDrive: 'In Google Drive sichern',
   nextOrganizeNotion: 'In Notion organisieren',
   nextStoreDropbox: 'In Dropbox speichern',
+
+  betaPill: 'Open Beta · Alle Pro-Tools gratis',
+  betaFooterLink: 'Open Beta',
+  betaBadge: 'Open Beta',
+  betaModalTitle: 'Open-Beta-Zugang',
+  betaModalDesc: 'DropPress befindet sich in der offenen Beta — nutze alle Pro-Tools 100 % kostenlos und ohne Limits, während wir die Suite verfeinern.',
+  betaAllUnlocked: 'Während der Beta für alle freigeschaltet',
+  betaFeedbackBtn: 'GitHub-Star & Feedback teilen',
+  betaSupporterToggle: 'Hast du einen Early-Supporter-Lizenzschlüssel?',
+  betaTrustLine: '100 % lokal · Kein Konto · Keine Cloud-Uploads',
 };

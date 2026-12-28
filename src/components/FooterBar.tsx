@@ -2,6 +2,7 @@ import { Download, WifiOff, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { Translations } from '../lib/i18n';
+import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
 
 interface FooterBarProps {
   t: Translations;
@@ -76,7 +77,7 @@ export function FooterBar({ t, onOpenProModal, onOpenShortcuts }: FooterBarProps
             onClick={onOpenProModal}
             className="transition-colors hover:text-[#CBD2DC]"
           >
-            {t.freeVsPro}
+            {IS_PUBLIC_BETA ? t.betaFooterLink : t.freeVsPro}
           </button>
         </div>
       </footer>

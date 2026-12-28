@@ -39,6 +39,7 @@ import {
   saveCachedLicense,
   verifyLicenseKey,
 } from './lib/license';
+import { IS_PUBLIC_BETA } from './lib/licenseConfig';
 import { mergePdfFiles, optimizeSinglePdf, probePdfPageCount } from './lib/pdfProcessor';
 import {
   DEFAULT_PRESETS,
@@ -156,7 +157,7 @@ export default function App() {
     return /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent);
   }, []);
 
-  const isPro = Boolean(license);
+  const isPro = IS_PUBLIC_BETA || Boolean(license);
   const allPresets = useMemo(() => [...DEFAULT_PRESETS, ...customPresets], [customPresets]);
 
   const showToast = useCallback((tone: ToastState['tone'], message: string) => {
