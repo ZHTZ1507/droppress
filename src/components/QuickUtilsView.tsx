@@ -1,5 +1,15 @@
 import JSZip from 'jszip';
-import { Check, Copy, Download, KeyRound, Lock, QrCode, ShieldCheck } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  KeyRound,
+  Link2,
+  Lock,
+  QrCode,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -8,19 +18,30 @@ import {
   md5Hex,
   sha256Hex,
 } from '../lib/hashUtils';
-import { fmt, type Translations } from '../lib/i18n';
+import { fmt, type SupportedLocale, type Translations } from '../lib/i18n';
+import {
+  encodeShortLinkToken,
+  loadShortLinks,
+  normalizeTargetUrl,
+  randomBase62,
+  saveShortLinks,
+  type ShortLinkRecord,
+} from '../lib/linkCodec';
+import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import { triggerDownload } from '../lib/zipExporter';
 
 interface QuickUtilsViewProps {
   isPro: boolean;
+  locale?: SupportedLocale;
   t: Translations;
   onOpenProModal: () => void;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
 }
 
-type UtilTab = 'qr' | 'password' | 'hash';
+type UtilTab = 'qr' | 'links' | 'password' | 'hash';
 
-export function QuickUtilsView({ isPro, t, onOpenProModal, onNotify }: QuickUtilsViewProps) {
+export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNotify }: QuickUtilsViewProps) {
+  const s = STUDIO_TRANSLATIONS[locale];
   const [tab, setTab] = useState<UtilTab>('qr');
 
   // QR state
@@ -31,6 +52,12 @@ export function QuickUtilsView({ isPro, t, onOpenProModal, onNotify }: QuickUtil
   const [qrPreview, setQrPreview] = useState<string>('');
   const [csvBatch, setCsvBatch] = useState('name,url\nhome,https://example.com\ndocs,https://example.com/docs');
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Compact Short Links state
+  const [linkTarget, setLinkTarget] = useState('https://example.com/release-notes');
+  const [linkLabel, setLinkLabel] = useState('Launch Notes');
+  const [shortLinks, setShortLinks] = useState<ShortLinkRecord[]>(() => loadShortLinks());
+  const [activeLinkQr, setActiveLinkQr] = useState<string>('');
 
   // Password / UUID state
   const [pwLen, setPwLen] = useState(20);
@@ -93,6 +120,41 @@ export function QuickUtilsView({ isPro, t, onOpenProModal, onNotify }: QuickUtil
       active = false;
     };
   }, [isPro, qrBg, qrFg, qrLogoDataUrl, qrText]);
+
+  // Keep latest short link QR preview synced
+  useEffect(() => {
+    const latest = shortLinks[0];
+    if (!latest) {
+      setActiveLinkQr('');
+      return;
+    }
+    const fullUrl = `${window.location.origin}${window.location.pathname}#r=${latest.hashToken}`;
+    void QRCode.toDataURL(fullUrl, { width: 220, margin: 2 }).then(setActiveLinkQr).catch(() => {});
+  }, [shortLinks]);
+
+  const handleCreateShortLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    const safeUrl = normalizeTargetUrl(linkTarget);
+    if (!safeUrl) {
+      onNotify('error', s.utilInvalidUrl);
+      return;
+    }
+    const id = randomBase62(6);
+    const createdAt = Date.now();
+    const hashToken = encodeShortLinkToken({
+      id,
+      url: safeUrl,
+      label: linkLabel.trim() || undefined,
+      createdAt,
+    });
+    const next: ShortLinkRecord[] = [
+      { id, url: safeUrl, label: linkLabel.trim() || undefined, createdAt, hashToken, clicks: 0 },
+      ...shortLinks,
+    ];
+    setShortLinks(next);
+    saveShortLinks(next);
+    onNotify('success', s.utilCreatedLink);
+  };
 
   const downloadQrSvg = async () => {
     const svg = await QRCode.toString(qrText.trim() || 'https://droppress.app', {
@@ -175,10 +237,11 @@ export function QuickUtilsView({ isPro, t, onOpenProModal, onNotify }: QuickUtil
             </h1>
             <p className="mt-1 text-[13.5px] text-[#98A2B3]">{t.utilsSub}</p>
           </div>
-          <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
             {(
               [
                 ['qr', t.qrGenerator],
+                ['links', s.utilShortLinksTab],
                 ['password', t.passwordGen],
                 ['hash', t.hashVerifier],
               ] as const
@@ -294,6 +357,119 @@ export function QuickUtilsView({ isPro, t, onOpenProModal, onNotify }: QuickUtil
                   <Download className="h-3.5 w-3.5" /> SVG
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* COMPACT SHORT LINKS + LOCAL CLICK COUNTER TAB */}
+        {tab === 'links' && (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.2fr_300px]">
+            <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#12151A] p-5">
+              <form onSubmit={handleCreateShortLink} className="space-y-3">
+                <h2 className="flex items-center gap-2 text-[14px] font-semibold text-[#EEF0F4]">
+                  <Link2 className="h-4 w-4 text-[#60A5FA]" /> {s.utilLinkEncoderTitle}
+                </h2>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.5fr_1fr_auto]">
+                  <input
+                    type="text"
+                    placeholder={s.utilTargetUrlPh}
+                    value={linkTarget}
+                    onChange={(e) => setLinkTarget(e.target.value)}
+                    className="h-9 rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[12.5px] text-[#EEF0F4]"
+                  />
+                  <input
+                    type="text"
+                    placeholder={s.utilLabelPh}
+                    value={linkLabel}
+                    onChange={(e) => setLinkLabel(e.target.value)}
+                    className="h-9 rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[12.5px] text-[#EEF0F4]"
+                  />
+                  <button
+                    type="submit"
+                    className="dp-accent-btn h-9 rounded-md px-4 text-[12.5px] font-semibold"
+                  >
+                    {s.utilEncodeBtn}
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                <div className="text-[12px] font-medium text-[#98A2B3]">
+                  {fmt(s.utilSavedLinks, { n: shortLinks.length })}
+                </div>
+                {shortLinks.length === 0 ? (
+                  <p className="text-[12.5px] text-[#7D8798]">
+                    {s.utilEmptyLinks}
+                  </p>
+                ) : (
+                  shortLinks.map((row) => {
+                    const compactUrl = `${window.location.origin}${window.location.pathname}#r=${row.hashToken}`;
+                    return (
+                      <div
+                        key={row.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#0B0D10] p-3 text-[12px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-[#EEF0F4]">
+                              {row.label || row.id}
+                            </span>
+                            <span className="font-mono-num text-[11px] text-[#4ADE80]">
+                              {fmt(s.utilLocalClicks, { n: row.clicks })}
+                            </span>
+                          </div>
+                          <p className="truncate font-mono-num text-[11px] text-[#8B95A7]">{row.url}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void copyValue(row.id, compactUrl)}
+                            className="dp-surface-btn inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px]"
+                          >
+                            {copiedId === row.id ? <Check className="h-3 w-3 text-[#4ADE80]" /> : <Copy className="h-3 w-3" />}
+                            {copiedId === row.id ? t.copied : s.utilCopyHash}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.location.hash = `#r=${row.hashToken}`;
+                            }}
+                            className="dp-surface-btn h-7 rounded border px-2 text-[11px] text-[#93C5FD]"
+                          >
+                            {s.utilTestResolve}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = shortLinks.filter((x) => x.id !== row.id);
+                              setShortLinks(next);
+                              saveShortLinks(next);
+                            }}
+                            aria-label={s.utilDeleteLinkAria}
+                            className="p-1 text-[#7D8798] hover:text-[#F87171]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-white/[0.08] bg-[#12151A] p-5 text-center">
+              <div className="text-[12.5px] font-semibold text-[#EEF0F4]">{s.utilLatestQr}</div>
+              <div className="flex h-48 w-48 items-center justify-center rounded-xl bg-white p-2">
+                {activeLinkQr ? (
+                  <img src={activeLinkQr} alt={s.utilLatestQr} className="h-full w-full object-contain" />
+                ) : (
+                  <QrCode className="h-10 w-10 text-slate-400" />
+                )}
+              </div>
+              <p className="text-[11.5px] text-[#8B95A7]">
+                {s.utilQrHint}
+              </p>
             </div>
           </div>
         )}

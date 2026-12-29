@@ -2,6 +2,12 @@ import type { Translations } from '../i18nTypes';
 
 export const LOCALE_EN: Translations = {
   navMedia: 'Media Studio',
+  navPhoto: 'Photo & Bundle',
+  navDesign: 'Design Studio',
+  navWorkspace: 'Workspace Hub',
+  navAudio: 'Audio & Notes',
+  navMath: 'Math, Data & FX',
+  navForms: 'Form Builder',
   navPdf: 'PDF Toolkit',
   navText: 'Text Enhancer',
   navCode: 'Code Studio',
@@ -471,6 +477,12 @@ export const LOCALE_EN: Translations = {
 
 export const LOCALE_TL: Translations = {
   navMedia: 'Studio ng Media',
+  navPhoto: 'Photo at Bundle',
+  navDesign: 'Disenyo at Wireframe',
+  navWorkspace: 'Docs at Kanban',
+  navAudio: 'Audio at Buod',
+  navMath: 'Math, Datos at FX',
+  navForms: 'Tagagawa ng Form',
   navPdf: 'Kagamitang PDF',
   navText: 'Pampaganda ng Teksto',
   navCode: 'Studio ng Code',
@@ -940,6 +952,12 @@ export const LOCALE_TL: Translations = {
 
 export const LOCALE_ZH: Translations = {
   navMedia: '媒体工坊',
+  navPhoto: '修图与打包',
+  navDesign: '设计与线框图',
+  navWorkspace: '文档与看板',
+  navAudio: '音频纪要',
+  navMath: '数学与汇率',
+  navForms: '表单问卷',
   navPdf: 'PDF 工具箱',
   navText: '文本优化',
   navCode: '代码工坊',
@@ -1409,6 +1427,12 @@ export const LOCALE_ZH: Translations = {
 
 export const LOCALE_ES: Translations = {
   navMedia: 'Estudio Media',
+  navPhoto: 'Foto y Paquete',
+  navDesign: 'Diseño y UI',
+  navWorkspace: 'Docs y Kanban',
+  navAudio: 'Audio y Notas',
+  navMath: 'Mates y Divisas',
+  navForms: 'Formularios',
   navPdf: 'Kit PDF',
   navText: 'Texto Local',
   navCode: 'Estudio Código',

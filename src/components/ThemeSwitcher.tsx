@@ -1,16 +1,21 @@
 import { Check, Palette } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { SupportedLocale } from '../lib/i18n';
+import { STUDIO_TRANSLATIONS, getLocalizedThemeDisplay } from '../lib/studioI18n';
 import { THEMES, getThemeMeta, type ThemeId } from '../lib/themes';
 
 interface ThemeSwitcherProps {
   themeId: ThemeId;
+  locale: SupportedLocale;
   onSelectTheme: (id: ThemeId) => void;
 }
 
-export function ThemeSwitcher({ themeId, onSelectTheme }: ThemeSwitcherProps) {
+export function ThemeSwitcher({ themeId, locale, onSelectTheme }: ThemeSwitcherProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const current = getThemeMeta(themeId);
+  const s = STUDIO_TRANSLATIONS[locale];
+  const currentDisplay = getLocalizedThemeDisplay(current.id, s);
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +42,7 @@ export function ThemeSwitcher({ themeId, onSelectTheme }: ThemeSwitcherProps) {
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Theme: ${current.name}`}
+        aria-label={`${s.themeAriaPrefix}: ${currentDisplay.name}`}
         className="dp-surface-btn inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-2.5 text-[12px] font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <span
@@ -48,21 +53,22 @@ export function ThemeSwitcher({ themeId, onSelectTheme }: ThemeSwitcherProps) {
             boxShadow: `0 0 10px ${current.swatchPrimary}`,
           }}
         />
-        <span className="hidden xl:inline">{current.name}</span>
+        <span className="hidden xl:inline">{currentDisplay.name}</span>
         <Palette className="h-3.5 w-3.5 opacity-70 xl:hidden" aria-hidden="true" />
       </button>
 
       {open && (
         <div
           role="listbox"
-          aria-label="Choose studio theme"
+          aria-label={s.themeChooseAria}
           className="dp-popover absolute right-0 top-10 z-50 w-60 overflow-hidden rounded-2xl border p-1.5 shadow-2xl backdrop-blur-2xl"
         >
           <div className="px-2.5 pb-1.5 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] opacity-60">
-            Studio Theme & Glow
+            {s.themeHeading}
           </div>
           {THEMES.map((theme) => {
             const active = theme.id === themeId;
+            const display = getLocalizedThemeDisplay(theme.id, s);
             return (
               <button
                 key={theme.id}
@@ -93,9 +99,9 @@ export function ThemeSwitcher({ themeId, onSelectTheme }: ThemeSwitcherProps) {
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-[12.5px] font-semibold leading-tight">
-                      {theme.name}
+                      {display.name}
                     </p>
-                    <p className="truncate text-[10.5px] opacity-65">{theme.subtitle}</p>
+                    <p className="truncate text-[10.5px] opacity-65">{display.subtitle}</p>
                   </div>
                 </div>
                 {active && (

@@ -2,6 +2,12 @@ import type { Translations } from '../i18nTypes';
 
 export const LOCALE_JA: Translations = {
   navMedia: 'メディア',
+  navPhoto: '写真・バンドル',
+  navDesign: 'デザイン・UI',
+  navWorkspace: 'ノート・カンバン',
+  navAudio: '音声書き起こし',
+  navMath: '数式・統計・為替',
+  navForms: 'フォーム作成',
   navPdf: 'PDF ツール',
   navText: '文章補正',
   navCode: 'コード',
@@ -471,6 +477,12 @@ export const LOCALE_JA: Translations = {
 
 export const LOCALE_KO: Translations = {
   navMedia: '미디어',
+  navPhoto: '포토·번들',
+  navDesign: '디자인·UI',
+  navWorkspace: '문서·칸반',
+  navAudio: '오디오 요약',
+  navMath: '수식·통계·환율',
+  navForms: '설문 폼 빌더',
   navPdf: 'PDF 도구',
   navText: '텍스트 다듬기',
   navCode: '코드 스튜디오',
@@ -940,6 +952,12 @@ export const LOCALE_KO: Translations = {
 
 export const LOCALE_FR: Translations = {
   navMedia: 'Studio Média',
+  navPhoto: 'Photo & Pack',
+  navDesign: 'Design & UI',
+  navWorkspace: 'Notes & Kanban',
+  navAudio: 'Audio & Résumé',
+  navMath: 'Maths & Devises',
+  navForms: 'Formulaires',
   navPdf: 'Outils PDF',
   navText: 'Texte Local',
   navCode: 'Studio Code',
@@ -1409,6 +1427,12 @@ export const LOCALE_FR: Translations = {
 
 export const LOCALE_DE: Translations = {
   navMedia: 'Medien-Studio',
+  navPhoto: 'Foto & Paket',
+  navDesign: 'Design & UI',
+  navWorkspace: 'Notizen & Kanban',
+  navAudio: 'Audio & Notizen',
+  navMath: 'Mathe & Kurse',
+  navForms: 'Formulare',
   navPdf: 'PDF-Toolkit',
   navText: 'Text-Optimierer',
   navCode: 'Code-Studio',

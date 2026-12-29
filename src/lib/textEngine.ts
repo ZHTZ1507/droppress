@@ -159,7 +159,7 @@ export function detectTextLanguage(text: string): { code: string; label: string 
     : { code: bestCode, label: scores[bestCode].label };
 }
 
-export type EnhanceMode = 'polish' | 'concise' | 'professional' | 'summarize' | 'bullets';
+export type EnhanceMode = 'polish' | 'concise' | 'professional' | 'casual' | 'summarize' | 'bullets';
 
 const FILLER_REPLACEMENTS: [RegExp, string][] = [
   [/\bin order to\b/gi, 'to'],
@@ -190,6 +190,155 @@ const PROFESSIONAL_SWAPS: [RegExp, string][] = [
   [/\bawesome\b/gi, 'excellent'],
 ];
 
+const CASUAL_SWAPS: [RegExp, string][] = [
+  [/\bHello team\b/gi, 'Hey everyone'],
+  [/\bat your earliest convenience\b/gi, 'when you have a sec'],
+  [/\bcannot\b/gi, "can't"],
+  [/\bwill not\b/gi, "won't"],
+  [/\bdo not\b/gi, "don't"],
+  [/\butilize\b/gi, 'use'],
+  [/\bpurchase\b/gi, 'buy'],
+  [/\bassistance\b/gi, 'help'],
+  [/\bregarding\b/gi, 'about'],
+  [/\bThank you\./gi, 'Thanks!'],
+];
+
+const COMMON_TYPOS: Record<string, string> = {
+  teh: 'the',
+  recieve: 'receive',
+  seperate: 'separate',
+  definately: 'definitely',
+  occured: 'occurred',
+  untill: 'until',
+  wich: 'which',
+  becuase: 'because',
+  thier: 'their',
+  adress: 'address',
+  wierd: 'weird',
+  tommorow: 'tomorrow',
+  accomodate: 'accommodate',
+  goverment: 'government',
+  enviroment: 'environment',
+  calender: 'calendar',
+  pubic: 'public',
+  beleive: 'believe',
+  occassion: 'occasion',
+  relevent: 'relevant',
+};
+
+export interface WritingDiagnostic {
+  kind: 'spelling' | 'grammar' | 'passive';
+  excerpt: string;
+  suggestion: string;
+}
+
+export interface ReadabilityReport {
+  fleschEase: number;
+  gradeLevel: number;
+  levelLabel: string;
+  passiveCount: number;
+  diagnostics: WritingDiagnostic[];
+}
+
+function estimateSyllables(word: string): number {
+  const clean = word.toLowerCase().replace(/[^a-z]/g, '');
+  if (clean.length <= 3) return 1;
+  const trimmed = clean.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, '');
+  const groups = trimmed.match(/[aeiouy]{1,2}/g);
+  return Math.max(1, groups ? groups.length : 1);
+}
+
+export function analyzeWritingQuality(text: string): ReadabilityReport {
+  const diagnostics: WritingDiagnostic[] = [];
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return {
+      fleschEase: 100,
+      gradeLevel: 0,
+      levelLabel: 'No text',
+      passiveCount: 0,
+      diagnostics: [],
+    };
+  }
+
+  // Repeated words ("the the")
+  const dupMatch = trimmed.match(/\b([A-Za-z]+)\s+\1\b/gi) || [];
+  for (const m of dupMatch.slice(0, 5)) {
+    diagnostics.push({
+      kind: 'grammar',
+      excerpt: m,
+      suggestion: `Remove duplicate word "${m.split(/\s+/)[0]}"`,
+    });
+  }
+
+  // Common misspellings
+  const wordTokens = trimmed.match(/\b[A-Za-z']+\b/g) || [];
+  const seenTypos = new Set<string>();
+  for (const w of wordTokens) {
+    const low = w.toLowerCase();
+    if (COMMON_TYPOS[low] && !seenTypos.has(low)) {
+      seenTypos.add(low);
+      diagnostics.push({
+        kind: 'spelling',
+        excerpt: w,
+        suggestion: `Did you mean "${COMMON_TYPOS[low]}"?`,
+      });
+    }
+  }
+
+  // Lowercase standalone "i" or double spaces
+  if (/\bi\b/.test(trimmed)) {
+    diagnostics.push({
+      kind: 'grammar',
+      excerpt: 'i',
+      suggestion: 'Capitalize standalone "I"',
+    });
+  }
+  if (/ {2,}/.test(trimmed)) {
+    diagnostics.push({
+      kind: 'grammar',
+      excerpt: 'Double spaces',
+      suggestion: 'Collapse extra spaces cleanly',
+    });
+  }
+
+  // Passive voice heuristic: be-verb + past participle (-ed / common irregulars)
+  const passiveRe =
+    /\b(?:is|are|was|were|be|been|being)\s+(?:\w+ed|written|built|sent|made|done|given|taken|shown|broken|chosen)\b/gi;
+  const passiveHits = trimmed.match(passiveRe) || [];
+  for (const p of passiveHits.slice(0, 5)) {
+    diagnostics.push({
+      kind: 'passive',
+      excerpt: p,
+      suggestion: 'Consider rewriting in active voice',
+    });
+  }
+
+  const sentences = Math.max(1, trimmed.split(/[.!?]+/).filter((s) => s.trim().length > 0).length);
+  const words = Math.max(1, wordTokens.length);
+  const syllables = wordTokens.reduce((sum, w) => sum + estimateSyllables(w), 0);
+
+  const rawEase = 206.835 - 1.015 * (words / sentences) - 84.6 * (syllables / words);
+  const fleschEase = Math.max(0, Math.min(100, Math.round(rawEase)));
+  const rawGrade = 0.39 * (words / sentences) + 11.8 * (syllables / words) - 15.59;
+  const gradeLevel = Math.max(1, Math.min(18, Math.round(rawGrade * 10) / 10));
+
+  const levelLabel =
+    fleschEase >= 70
+      ? 'Easy / Conversational'
+      : fleschEase >= 50
+        ? 'Clear / Standard'
+        : 'Dense / Academic';
+
+  return {
+    fleschEase,
+    gradeLevel,
+    levelLabel,
+    passiveCount: passiveHits.length,
+    diagnostics,
+  };
+}
+
 /**
  * 100% local deterministic NLP text enhancer & extractive summarizer (zero cloud calls).
  */
@@ -197,9 +346,18 @@ export function enhanceTextLocally(input: string, mode: EnhanceMode): string {
   let text = cleanWhitespace(input);
   if (!text) return '';
 
+  const fixTypos = (s: string) =>
+    s
+      .replace(/\b([A-Za-z]+)\s+\1\b/gi, '$1')
+      .replace(/\b[A-Za-z]+\b/g, (word) => {
+        const rep = COMMON_TYPOS[word.toLowerCase()];
+        if (!rep) return word;
+        return word[0] === word[0].toUpperCase() ? rep[0].toUpperCase() + rep.slice(1) : rep;
+      });
+
   // Fix spacing around punctuation and standalone "i"
   const fixPunctuation = (s: string) =>
-    s
+    fixTypos(s)
       .replace(/\s+([.,!?;:])/g, '$1')
       .replace(/([.,!?;:])([A-Za-z])/g, '$1 $2')
       .replace(/\bi\b/g, 'I')
@@ -220,6 +378,12 @@ export function enhanceTextLocally(input: string, mode: EnhanceMode): string {
     let out = text;
     for (const [re, rep] of FILLER_REPLACEMENTS) out = out.replace(re, rep);
     for (const [re, rep] of PROFESSIONAL_SWAPS) out = out.replace(re, rep);
+    return fixPunctuation(cleanWhitespace(out));
+  }
+
+  if (mode === 'casual') {
+    let out = text;
+    for (const [re, rep] of CASUAL_SWAPS) out = out.replace(re, rep);
     return fixPunctuation(cleanWhitespace(out));
   }
 
@@ -262,4 +426,35 @@ export function enhanceTextLocally(input: string, mode: EnhanceMode): string {
     .sort((a, b) => a.idx - b.idx)
     .map((x) => x.s)
     .join(' ');
+}
+
+export interface MeetingSummary {
+  keyPoints: string[];
+  actionItems: string[];
+}
+
+export function summarizeMeetingTranscript(transcript: string): MeetingSummary {
+  const clean = cleanWhitespace(transcript);
+  if (!clean) return { keyPoints: [], actionItems: [] };
+
+  const sentences = clean
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.replace(/^[-*•]\s*/, '').trim())
+    .filter((s) => s.length > 4);
+
+  const actionPattern =
+    /\b(?:todo|action item|follow up|follow-up|need to|will send|will share|should|must|assign|deadline|by friday|by monday|schedule|prepare|update|review|send)\b/i;
+
+  const actionItems = sentences.filter((s) => actionPattern.test(s)).slice(0, 6);
+  const keySummary = enhanceTextLocally(clean, 'summarize');
+  const keyPoints = keySummary
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+
+  return {
+    keyPoints,
+    actionItems,
+  };
 }

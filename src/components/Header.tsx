@@ -6,6 +6,7 @@ import {
   type Translations,
 } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
+import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import type { ThemeId } from '../lib/themes';
 import type { VerifiedLicense } from '../lib/types';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -43,6 +44,7 @@ export function Header({
   onOpenShortcuts,
   onOpenProModal,
 }: HeaderProps) {
+  const s = STUDIO_TRANSLATIONS[resolvedLocale];
   return (
     <header className="dp-header relative z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-xl sm:gap-5 sm:px-6">
       <div className="flex items-center gap-6">
@@ -79,14 +81,14 @@ export function Header({
             style={{ color: 'var(--accent-text)' }}
           >
             <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-            <span>Quick Tour</span>
+            <span>{s.quickTourBtn}</span>
           </button>
         </nav>
       </div>
 
       {/* Center / Right Command Trigger + Theme + Language + Pro */}
       <div className="flex shrink-0 items-center gap-2 sm:gap-2">
-        <ThemeSwitcher themeId={themeId} onSelectTheme={onSelectTheme} />
+        <ThemeSwitcher themeId={themeId} locale={resolvedLocale} onSelectTheme={onSelectTheme} />
         <button
           type="button"
           onClick={onOpenCommandPalette}

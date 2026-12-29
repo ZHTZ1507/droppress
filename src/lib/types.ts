@@ -70,6 +70,12 @@ export interface VideoSettings {
   muteAudio: boolean;
   trimStart?: number;
   trimEnd?: number;
+  captionText?: string;
+  captionPosition?: 'bottom' | 'top';
+  brightness?: number; // 100 = default
+  contrast?: number; // 100 = default
+  saturation?: number; // 100 = default
+  grayscale?: number; // 0 = default
 }
 
 export interface Preset {

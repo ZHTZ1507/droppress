@@ -210,6 +210,23 @@ export async function shrinkVideoFile(
       throw new Error('Browser blocked media playback during encoding. Click Shrink again.');
     });
 
+    const filterParts: string[] = [];
+    if (typeof settings.brightness === 'number' && settings.brightness !== 100) {
+      filterParts.push(`brightness(${settings.brightness}%)`);
+    }
+    if (typeof settings.contrast === 'number' && settings.contrast !== 100) {
+      filterParts.push(`contrast(${settings.contrast}%)`);
+    }
+    if (typeof settings.saturation === 'number' && settings.saturation !== 100) {
+      filterParts.push(`saturate(${settings.saturation}%)`);
+    }
+    if (typeof settings.grayscale === 'number' && settings.grayscale > 0) {
+      filterParts.push(`grayscale(${settings.grayscale}%)`);
+    }
+    const canvasFilter = filterParts.length > 0 ? filterParts.join(' ') : 'none';
+    const caption = (settings.captionText || '').trim();
+    const captionPos = settings.captionPosition === 'top' ? 'top' : 'bottom';
+
     let finishTrim: (() => void) | null = null;
     const drawLoop = () => {
       if (signal?.aborted) return;
@@ -219,7 +236,31 @@ export async function shrinkVideoFile(
         finishTrim?.();
         return;
       }
+      ctx.save();
+      ctx.filter = canvasFilter;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.restore();
+
+      if (caption) {
+        const fontSize = Math.max(16, Math.round(canvas.height * 0.042));
+        ctx.save();
+        ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const metrics = ctx.measureText(caption);
+        const padX = 18;
+        const boxW = Math.min(canvas.width - 24, metrics.width + padX * 2);
+        const boxH = fontSize + 18;
+        const y = captionPos === 'top' ? 28 + boxH / 2 : canvas.height - 28 - boxH / 2;
+        ctx.fillStyle = 'rgba(7, 10, 15, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect((canvas.width - boxW) / 2, y - boxH / 2, boxW, boxH, 8);
+        ctx.fill();
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillText(caption, canvas.width / 2, y, canvas.width - 48);
+        ctx.restore();
+      }
+
       const elapsed = Math.max(0, video.currentTime - clipStart);
       const pct = Math.min(96, Math.round((elapsed / duration) * 96));
       onProgress?.(pct);

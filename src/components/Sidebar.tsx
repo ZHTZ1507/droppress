@@ -1,15 +1,32 @@
 import {
+  Calculator,
+  CheckSquare,
   Code2,
-  Compass,
   FileText,
   Film,
   Image as ImageIcon,
+  KanbanSquare,
+  Layers,
+  Mic,
+  PenTool,
   Sparkles,
   Wrench,
 } from 'lucide-react';
 import type { Translations } from '../lib/i18n';
 
-export type ToolModule = 'media' | 'video' | 'pdf' | 'text' | 'code' | 'utils' | 'toolbox';
+export type ToolModule =
+  | 'media'
+  | 'photo'
+  | 'video'
+  | 'design'
+  | 'workspace'
+  | 'audio'
+  | 'text'
+  | 'math'
+  | 'forms'
+  | 'pdf'
+  | 'code'
+  | 'utils';
 
 interface SidebarProps {
   activeTool: ToolModule;
@@ -20,18 +37,23 @@ interface SidebarProps {
 export function Sidebar({ activeTool, t, onSelectTool }: SidebarProps) {
   const navItems: { id: ToolModule; label: string; icon: typeof ImageIcon }[] = [
     { id: 'media', label: t.navMedia, icon: ImageIcon },
+    { id: 'photo', label: t.navPhoto, icon: Layers },
     { id: 'video', label: t.navVideo, icon: Film },
-    { id: 'pdf', label: t.navPdf, icon: FileText },
+    { id: 'design', label: t.navDesign, icon: PenTool },
+    { id: 'workspace', label: t.navWorkspace, icon: KanbanSquare },
+    { id: 'audio', label: t.navAudio, icon: Mic },
     { id: 'text', label: t.navText, icon: Sparkles },
+    { id: 'math', label: t.navMath, icon: Calculator },
+    { id: 'forms', label: t.navForms, icon: CheckSquare },
+    { id: 'pdf', label: t.navPdf, icon: FileText },
     { id: 'code', label: t.navCode, icon: Code2 },
     { id: 'utils', label: t.navUtils, icon: Wrench },
-    { id: 'toolbox', label: t.navToolbox, icon: Compass },
   ];
 
   return (
     <nav
       aria-label={t.ariaUtilityTools}
-      className="dp-sidebar flex shrink-0 flex-row gap-1 overflow-x-auto border-b px-3 py-2 backdrop-blur-xl lg:w-[216px] lg:flex-col lg:border-r lg:border-b-0 lg:px-3 lg:py-4"
+      className="dp-sidebar flex shrink-0 flex-row gap-1 overflow-x-auto border-b px-3 py-2 backdrop-blur-xl lg:w-[224px] lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-3 lg:py-4"
     >
       {navItems.map((item) => {
         const Icon = item.icon;

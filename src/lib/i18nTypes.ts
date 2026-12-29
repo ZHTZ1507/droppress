@@ -17,6 +17,12 @@ export const LOCALE_META: Record<SupportedLocale, { label: string; nativeLabel: 
 export interface Translations {
   // Nav & chrome
   navMedia: string;
+  navPhoto: string;
+  navDesign: string;
+  navWorkspace: string;
+  navAudio: string;
+  navMath: string;
+  navForms: string;
   navPdf: string;
   navText: string;
   navCode: string;

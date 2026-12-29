@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Copy, ExternalLink, Info, Link2, Loader2, X } from 'lucide-react';
 import {
   Suspense,
   lazy,
@@ -41,6 +41,7 @@ import {
   verifyLicenseKey,
 } from './lib/license';
 import { IS_PUBLIC_BETA } from './lib/licenseConfig';
+import { decodeShortLinkToken, incrementShortLinkClick } from './lib/linkCodec';
 import { mergePdfFiles, optimizeSinglePdf, probePdfPageCount } from './lib/pdfProcessor';
 import {
   DEFAULT_PRESETS,
@@ -53,6 +54,7 @@ import {
   createSamplePdfFile,
   createSamplePhotoFile,
 } from './lib/sampleFiles';
+import { STUDIO_TRANSLATIONS } from './lib/studioI18n';
 import {
   applyTheme,
   loadThemePreference,
@@ -72,8 +74,26 @@ import { extractVideoPosterFrame, probeVideoMetadata, shrinkVideoFile } from './
 import { exportBatchAsZip, triggerDownload } from './lib/zipExporter';
 
 // Lazy-loaded tool modules so initial app load remains instant
+const PhotoStudioView = lazy(() =>
+  import('./components/PhotoStudioView').then((m) => ({ default: m.PhotoStudioView }))
+);
 const VideoShrinkerView = lazy(() =>
   import('./components/VideoShrinkerView').then((m) => ({ default: m.VideoShrinkerView }))
+);
+const DesignStudioView = lazy(() =>
+  import('./components/DesignStudioView').then((m) => ({ default: m.DesignStudioView }))
+);
+const WorkspaceView = lazy(() =>
+  import('./components/WorkspaceView').then((m) => ({ default: m.WorkspaceView }))
+);
+const AudioStudioView = lazy(() =>
+  import('./components/AudioStudioView').then((m) => ({ default: m.AudioStudioView }))
+);
+const MathDataView = lazy(() =>
+  import('./components/MathDataView').then((m) => ({ default: m.MathDataView }))
+);
+const FormBuilderView = lazy(() =>
+  import('./components/FormBuilderView').then((m) => ({ default: m.FormBuilderView }))
 );
 const PdfToolkitView = lazy(() =>
   import('./components/PdfToolkitView').then((m) => ({ default: m.PdfToolkitView }))
@@ -86,9 +106,6 @@ const CodeStudioView = lazy(() =>
 );
 const QuickUtilsView = lazy(() =>
   import('./components/QuickUtilsView').then((m) => ({ default: m.QuickUtilsView }))
-);
-const ToolboxView = lazy(() =>
-  import('./components/ToolboxView').then((m) => ({ default: m.ToolboxView }))
 );
 
 interface ToastState {
@@ -133,6 +150,7 @@ export default function App() {
   const [localePref, setLocalePref] = useState<LocalePreference>(() => loadLocalePreference());
   const resolvedLocale = useMemo(() => resolveLocale(localePref), [localePref]);
   const t = TRANSLATIONS[resolvedLocale];
+  const s = STUDIO_TRANSLATIONS[resolvedLocale];
 
   const [items, setItems] = useState<DropItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -159,6 +177,11 @@ export default function App() {
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [compareItem, setCompareItem] = useState<DropItem | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [resolvedShortLink, setResolvedShortLink] = useState<{
+    id: string;
+    url: string;
+    label?: string;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
@@ -200,6 +223,22 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = resolvedLocale;
   }, [resolvedLocale]);
+
+  // Decode self-contained #r=<token> short links locally and record click count
+  useEffect(() => {
+    const checkHash = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith('#r=')) return;
+      const decoded = decodeShortLinkToken(hash);
+      if (decoded) {
+        incrementShortLinkClick(decoded.id);
+        setResolvedShortLink(decoded);
+      }
+    };
+    checkHash();
+    window.addEventListener('hashchange', checkHash);
+    return () => window.removeEventListener('hashchange', checkHash);
+  }, []);
 
   // Restore cached Lemon Squeezy activation or re-verify persisted offline ECDSA key on boot
   useEffect(() => {
@@ -320,27 +359,27 @@ export default function App() {
     try {
       const sample = await createSamplePhotoFile();
       addFiles([sample]);
-      showToast('success', 'Loaded sample-landscape.png (1280×800) locally.');
+      showToast('success', s.toastSamplePhotoOk);
     } catch {
-      showToast('error', 'Could not generate sample photo.');
+      showToast('error', s.toastSamplePhotoErr);
     }
-  }, [addFiles, showToast]);
+  }, [addFiles, s.toastSamplePhotoErr, s.toastSamplePhotoOk, showToast]);
 
   const handleTrySamplePdf = useCallback(async () => {
     try {
       const sample = await createSamplePdfFile();
       addFiles([sample]);
-      showToast('success', 'Loaded sample-contract.pdf (2 pages) locally.');
+      showToast('success', s.toastSamplePdfOk);
     } catch {
-      showToast('error', 'Could not generate sample PDF.');
+      showToast('error', s.toastSamplePdfErr);
     }
-  }, [addFiles, showToast]);
+  }, [addFiles, s.toastSamplePdfErr, s.toastSamplePdfOk, showToast]);
 
   const handleTryBrokenJson = useCallback(() => {
     setCodeSample({ code: BROKEN_JSON_SAMPLE, token: Date.now() });
     setActiveTool('code');
-    showToast('info', 'Loaded broken JSON sample — click Auto-fix to repair it.');
-  }, [showToast]);
+    showToast('info', s.toastSampleJsonInfo);
+  }, [s.toastSampleJsonInfo, showToast]);
 
   const handleSelectPreset = useCallback(
     (preset: Preset) => {
@@ -874,6 +913,68 @@ export default function App() {
         onOpenProModal={() => setProModalOpen(true)}
       />
 
+      {resolvedShortLink && (
+        <div
+          role="region"
+          aria-label={s.shortLinkResolved}
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-[12px]"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            backgroundColor: 'var(--accent-soft)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Link2 className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+            <span className="font-semibold">{s.shortLinkResolved}</span>
+            {resolvedShortLink.label && (
+              <span className="rounded px-1.5 py-0.5 text-[11px] font-medium" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+                {resolvedShortLink.label}
+              </span>
+            )}
+            <span className="truncate font-mono-num" style={{ color: 'var(--text-secondary)' }}>
+              {resolvedShortLink.url}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href={resolvedShortLink.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="dp-accent-btn inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-semibold"
+            >
+              {s.shortLinkOpenTarget}
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(resolvedShortLink.url);
+                showToast('success', s.shortLinkCopiedUrl);
+              }}
+              className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium"
+              style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-surface)' }}
+            >
+              <Copy className="h-3 w-3" aria-hidden="true" />
+              {t.copy}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setResolvedShortLink(null);
+                if (window.location.hash.startsWith('#r=')) {
+                  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                }
+              }}
+              aria-label={s.shortLinkDismissAria}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:opacity-80"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <Sidebar activeTool={activeTool} t={t} onSelectTool={setActiveTool} />
 
@@ -885,6 +986,7 @@ export default function App() {
               isPro={isPro}
               isDragActive={isDragActive}
               isMac={isMac}
+              locale={resolvedLocale}
               t={t}
               onSelectPreset={handleSelectPreset}
               onOpenPicker={handleOpenPicker}
@@ -916,6 +1018,7 @@ export default function App() {
                 onDownloadItem={handleDownloadItem}
                 onCompareItem={(item) => setCompareItem(item)}
                 onRequestProForReorder={() => setProModalOpen(true)}
+                onOpenStudio={(tool) => setActiveTool(tool)}
               />
               <InspectorPanel
                 activeTab={activeTab}
@@ -948,14 +1051,40 @@ export default function App() {
             </main>
           ))}
 
+        {activeTool === 'photo' && (
+          <Suspense fallback={lazyFallback}>
+            <PhotoStudioView locale={resolvedLocale} onNotify={showToast} />
+          </Suspense>
+        )}
+
         {activeTool === 'video' && (
           <Suspense fallback={lazyFallback}>
             <VideoShrinkerView
+              locale={resolvedLocale}
               isPro={isPro}
               t={t}
               onOpenProModal={() => setProModalOpen(true)}
               onNotify={showToast}
+              onOpenPhotoBundle={() => setActiveTool('photo')}
             />
+          </Suspense>
+        )}
+
+        {activeTool === 'design' && (
+          <Suspense fallback={lazyFallback}>
+            <DesignStudioView locale={resolvedLocale} onNotify={showToast} />
+          </Suspense>
+        )}
+
+        {activeTool === 'workspace' && (
+          <Suspense fallback={lazyFallback}>
+            <WorkspaceView locale={resolvedLocale} onNotify={showToast} />
+          </Suspense>
+        )}
+
+        {activeTool === 'audio' && (
+          <Suspense fallback={lazyFallback}>
+            <AudioStudioView locale={resolvedLocale} onNotify={showToast} />
           </Suspense>
         )}
 
@@ -973,11 +1102,24 @@ export default function App() {
         {activeTool === 'text' && (
           <Suspense fallback={lazyFallback}>
             <TextEnhancerView
+              locale={resolvedLocale}
               isPro={isPro}
               t={t}
               onOpenProModal={() => setProModalOpen(true)}
               onNotify={showToast}
             />
+          </Suspense>
+        )}
+
+        {activeTool === 'math' && (
+          <Suspense fallback={lazyFallback}>
+            <MathDataView locale={resolvedLocale} onNotify={showToast} />
+          </Suspense>
+        )}
+
+        {activeTool === 'forms' && (
+          <Suspense fallback={lazyFallback}>
+            <FormBuilderView locale={resolvedLocale} onNotify={showToast} />
           </Suspense>
         )}
 
@@ -996,17 +1138,7 @@ export default function App() {
         {activeTool === 'utils' && (
           <Suspense fallback={lazyFallback}>
             <QuickUtilsView
-              isPro={isPro}
-              t={t}
-              onOpenProModal={() => setProModalOpen(true)}
-              onNotify={showToast}
-            />
-          </Suspense>
-        )}
-
-        {activeTool === 'toolbox' && (
-          <Suspense fallback={lazyFallback}>
-            <ToolboxView
+              locale={resolvedLocale}
               isPro={isPro}
               t={t}
               onOpenProModal={() => setProModalOpen(true)}
@@ -1076,6 +1208,7 @@ export default function App() {
         isOpen={tourOpen}
         initialStep={tourStep}
         isMac={isMac}
+        locale={resolvedLocale}
         onClose={() => setTourOpen(false)}
         onTrySamplePhoto={() => void handleTrySamplePhoto()}
         onTrySamplePdf={() => void handleTrySamplePdf()}
@@ -1087,6 +1220,7 @@ export default function App() {
         isMac={isMac}
         isPro={isPro}
         themeId={themeId}
+        locale={resolvedLocale}
         presets={allPresets}
         t={t}
         onClose={() => setCommandOpen(false)}

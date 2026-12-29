@@ -311,23 +311,45 @@ body,
       When Pure Daylight (light mode) is active
    ============================================================================ */
 
+[data-theme="daylight"] .bg-\[\#07090C\],
+[data-theme="daylight"] .bg-\[\#070A0F\]\/85,
 [data-theme="daylight"] .bg-\[\#0B0D10\],
+[data-theme="daylight"] .bg-\[\#0B0D10\]\/70,
 [data-theme="daylight"] .bg-\[\#080A0D\],
+[data-theme="daylight"] .bg-\[\#090B0F\],
 [data-theme="daylight"] .bg-\[\#090B0F\]\/80,
-[data-theme="daylight"] .bg-\[\#0B0E13\]\/80 {
-  background-color: rgba(248, 250, 252, 0.85) !important;
+[data-theme="daylight"] .bg-\[\#0B0E13\],
+[data-theme="daylight"] .bg-\[\#0B0E13\]\/80,
+[data-theme="daylight"] .bg-\[\#0E1116\],
+[data-theme="daylight"] .bg-\[\#0E1218\],
+[data-theme="daylight"] .bg-\[\#0E1218\]\/90,
+[data-theme="daylight"] .bg-\[\#0E131B\] {
+  background-color: rgba(241, 245, 249, 0.92) !important;
 }
 
-[data-theme="daylight"] .bg-\[\#0E1116\],
 [data-theme="daylight"] .bg-\[\#0F1218\]\/95,
 [data-theme="daylight"] .bg-\[\#101318\],
+[data-theme="daylight"] .bg-\[\#101318\]\/95,
 [data-theme="daylight"] .bg-\[\#10141B\],
+[data-theme="daylight"] .bg-\[\#10141B\]\/90,
 [data-theme="daylight"] .bg-\[\#12151A\],
 [data-theme="daylight"] .bg-\[\#12151A\]\/75,
+[data-theme="daylight"] .bg-\[\#141820\],
+[data-theme="daylight"] .bg-\[\#141922\],
 [data-theme="daylight"] .bg-\[\#151A23\],
-[data-theme="daylight"] .bg-\[\#171B22\],
-[data-theme="daylight"] .bg-\[\#1D222B\] {
-  background-color: rgba(255, 255, 255, 0.9) !important;
+[data-theme="daylight"] .bg-\[\#161A21\],
+[data-theme="daylight"] .bg-\[\#161B24\],
+[data-theme="daylight"] .bg-\[\#161C26\]\/90,
+[data-theme="daylight"] .bg-\[\#171B22\] {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+}
+
+[data-theme="daylight"] .bg-\[\#1A202B\],
+[data-theme="daylight"] .bg-\[\#1B222E\],
+[data-theme="daylight"] .bg-\[\#1D222B\],
+[data-theme="daylight"] .bg-\[\#1D2430\],
+[data-theme="daylight"] .bg-\[\#232B39\] {
+  background-color: #e0f2fe !important;
 }
 
 [data-theme="daylight"] .bg-\[\#0B0D11\]\/80 {

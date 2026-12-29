@@ -1,6 +1,6 @@
 import { FileUp, Lock } from 'lucide-react';
 import { useRef, type PointerEvent } from 'react';
-import { getPresetDisplay, type Translations } from '../lib/i18n';
+import { getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
 import type { Preset } from '../lib/types';
 import { HowItWorksStrip, type TourStep } from './HowItWorksModal';
 
@@ -10,6 +10,7 @@ interface DropzoneEmptyProps {
   isPro: boolean;
   isDragActive: boolean;
   isMac: boolean;
+  locale: SupportedLocale;
   t: Translations;
   onSelectPreset: (preset: Preset) => void;
   onOpenPicker: () => void;
@@ -27,6 +28,7 @@ export function DropzoneEmpty({
   isPro,
   isDragActive,
   isMac,
+  locale,
   t,
   onSelectPreset,
   onOpenPicker,
@@ -166,6 +168,7 @@ export function DropzoneEmpty({
       {/* Compact Animated "How It Works" Strip + 1-click Sample Launchers */}
       <HowItWorksStrip
         isMac={isMac}
+        locale={locale}
         onOpenTour={onOpenTour}
         onTrySamplePhoto={onTrySamplePhoto}
         onTrySamplePdf={onTrySamplePdf}

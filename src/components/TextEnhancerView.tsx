@@ -1,8 +1,10 @@
-import { Check, Copy, Lock, Sparkles } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Copy, Lock, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { fmt, getDetectedLangDisplay, type Translations } from '../lib/i18n';
+import { fmt, getDetectedLangDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
+import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import {
   analyzeText,
+  analyzeWritingQuality,
   cleanWhitespace,
   convertCase,
   detectTextLanguage,
@@ -14,14 +16,16 @@ import {
 
 interface TextEnhancerViewProps {
   isPro: boolean;
+  locale?: SupportedLocale;
   t: Translations;
   onOpenProModal: () => void;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
 }
 
-export function TextEnhancerView({ isPro, t, onOpenProModal, onNotify }: TextEnhancerViewProps) {
+export function TextEnhancerView({ isPro, locale = 'en', t, onOpenProModal, onNotify }: TextEnhancerViewProps) {
+  const s = STUDIO_TRANSLATIONS[locale];
   const [text, setText] = useState(
-    'hey guys,  just wanted to share the launch update!\n\nin order to hit our deadline, we basically removed all server costs and moved everything locally.  due to the fact that files never leave the browser, users trust it immediately.'
+    'hey guys,  just wanted to share teh launch update!\n\nin order to hit our deadline, we basically removed all server costs and moved everything locally. The local architecture was built by the the team so users trust it immediately.'
   );
   const [findPattern, setFindPattern] = useState('');
   const [replaceText, setReplaceText] = useState('');
@@ -29,6 +33,7 @@ export function TextEnhancerView({ isPro, t, onOpenProModal, onNotify }: TextEnh
 
   const stats = useMemo(() => analyzeText(text), [text]);
   const detected = useMemo(() => detectTextLanguage(text), [text]);
+  const quality = useMemo(() => analyzeWritingQuality(text), [text]);
 
   const applyCase = (mode: TextCaseMode) => {
     setText((prev) => convertCase(prev, mode));
@@ -45,6 +50,7 @@ export function TextEnhancerView({ isPro, t, onOpenProModal, onNotify }: TextEnh
       polish: t.enhancePolish,
       concise: t.enhanceConcise,
       professional: t.enhanceProfessional,
+      casual: s.txtCasualTone,
       summarize: t.enhanceSummarize,
       bullets: t.enhanceBullets,
     };
@@ -98,7 +104,7 @@ export function TextEnhancerView({ isPro, t, onOpenProModal, onNotify }: TextEnh
           </div>
         </div>
 
-        {/* Unboxed inline live metrics */}
+        {/* Unboxed inline live metrics + Flesch Readability */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-[#98A2B3]">
           <span>
             {t.wordCount}: <strong className="font-mono-num text-[#EEF0F4]">{stats.words}</strong>
@@ -115,15 +121,68 @@ export function TextEnhancerView({ isPro, t, onOpenProModal, onNotify }: TextEnh
           <span>
             {t.detectedLang}: <strong className="text-[#93C5FD]">{getDetectedLangDisplay(detected, t)}</strong>
           </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <BookOpen className="h-3.5 w-3.5 text-[#60A5FA]" />
+            {s.txtReadability}: <strong className="font-mono-num text-[#EEF0F4]">{quality.fleschEase}/100</strong>{' '}
+            <span>({fmt(s.txtGrade, { g: quality.gradeLevel })})</span>
+          </span>
         </div>
 
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          rows={10}
+          rows={9}
           placeholder={t.textPlaceholder}
           className="w-full resize-y rounded-xl border border-white/[0.1] bg-[#12151A] p-4 text-[14.5px] leading-relaxed text-[#EEF0F4] placeholder-[#5B6474] focus:border-[#3B82F6] focus:outline-none"
         />
+
+        {/* Real-time Spelling, Grammar & Passive Voice Panel */}
+        <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#12151A] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#EEF0F4]">
+              <AlertTriangle className="h-4 w-4 text-[#FBBF24]" />
+              <span>
+                {s.txtGrammarTitle} ({quality.diagnostics.length} {s.txtFlagsSuffix} ·{' '}
+                {quality.levelLabel})
+              </span>
+            </div>
+            {quality.diagnostics.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setText(enhanceTextLocally(text, 'polish'));
+                  onNotify('success', s.txtAutoFixToast);
+                }}
+                className="dp-accent-btn h-7 rounded-md px-3 text-[11.5px] font-semibold"
+              >
+                {s.txtAutoFixBtn}
+              </button>
+            )}
+          </div>
+          {quality.diagnostics.length === 0 ? (
+            <p className="text-[12px] text-[#4ADE80]">
+              {s.txtCleanDraft}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {quality.diagnostics.slice(0, 6).map((d, i) => (
+                <div
+                  key={`${d.excerpt}-${i}`}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#0B0D10] px-3 py-2 text-[12px]"
+                >
+                  <div className="min-w-0">
+                    <span className="mr-1.5 font-mono-num text-[10.5px] uppercase text-[#FBBF24]">
+                      [{d.kind}]
+                    </span>
+                    <strong className="text-[#EEF0F4]">"{d.excerpt}"</strong>
+                    <p className="truncate text-[11px] text-[#8B95A7]">{d.suggestion}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Free tools row */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -183,7 +242,7 @@ export function TextEnhancerView({ isPro, t, onOpenProModal, onNotify }: TextEnh
               <button
                 type="button"
                 onClick={handleRegexReplace}
-                className="h-9 shrink-0 rounded-md bg-[#171B22] px-3.5 text-[12.5px] font-medium text-[#EEF0F4] border border-white/[0.12] hover:border-white/[0.24]"
+                className="h-9 shrink-0 rounded-md border border-white/[0.12] bg-[#171B22] px-3.5 text-[12.5px] font-medium text-[#EEF0F4] hover:border-white/[0.24]"
               >
                 {t.apply}
               </button>
@@ -191,7 +250,7 @@ export function TextEnhancerView({ isPro, t, onOpenProModal, onNotify }: TextEnh
           </div>
         </div>
 
-        {/* Pro Offline Text Enhancer */}
+        {/* Tone Polisher & Summary Controls */}
         <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#12151A] p-4">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-[#EEF0F4]">
@@ -215,6 +274,7 @@ export function TextEnhancerView({ isPro, t, onOpenProModal, onNotify }: TextEnh
                 ['polish', t.enhancePolish],
                 ['concise', t.enhanceConcise],
                 ['professional', t.enhanceProfessional],
+                ['casual', s.txtCasualTone],
                 ['summarize', t.enhanceSummarize],
                 ['bullets', t.enhanceBullets],
               ] as const

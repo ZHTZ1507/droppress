@@ -1,14 +1,19 @@
 import {
+  Calculator,
+  CheckSquare,
   Code2,
-  Compass,
   CornerDownLeft,
   Crown,
   FileText,
   Film,
   FolderOpen,
   Image as ImageIcon,
+  KanbanSquare,
   Keyboard,
+  Layers,
+  Mic,
   Palette,
+  PenTool,
   Play,
   Search,
   Shield,
@@ -17,8 +22,9 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getPresetDisplay, type Translations } from '../lib/i18n';
+import { getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
+import { STUDIO_TRANSLATIONS, getLocalizedThemeDisplay } from '../lib/studioI18n';
 import { THEMES, type ThemeId } from '../lib/themes';
 import type { Preset } from '../lib/types';
 import type { ToolModule } from './Sidebar';
@@ -38,6 +44,7 @@ interface CommandPaletteProps {
   isMac: boolean;
   isPro: boolean;
   themeId: ThemeId;
+  locale: SupportedLocale;
   presets: Preset[];
   t: Translations;
   onClose: () => void;
@@ -57,6 +64,7 @@ export function CommandPalette({
   isMac,
   isPro,
   themeId,
+  locale,
   presets,
   t,
   onClose,
@@ -70,6 +78,7 @@ export function CommandPalette({
   onOpenShortcuts,
   onOpenProModal,
 }: CommandPaletteProps) {
+  const s = STUDIO_TRANSLATIONS[locale];
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -86,12 +95,17 @@ export function CommandPalette({
   const commands = useMemo<CommandItem[]>(() => {
     const modes: CommandItem[] = [
       { id: 'mode-media', group: t.cmdGroupModes, label: t.navMedia, icon: ImageIcon, action: () => onSelectTool('media') },
+      { id: 'mode-photo', group: t.cmdGroupModes, label: t.navPhoto, icon: Layers, action: () => onSelectTool('photo') },
       { id: 'mode-video', group: t.cmdGroupModes, label: t.navVideo, icon: Film, action: () => onSelectTool('video') },
-      { id: 'mode-pdf', group: t.cmdGroupModes, label: t.navPdf, icon: FileText, action: () => onSelectTool('pdf') },
+      { id: 'mode-design', group: t.cmdGroupModes, label: t.navDesign, icon: PenTool, action: () => onSelectTool('design') },
+      { id: 'mode-workspace', group: t.cmdGroupModes, label: t.navWorkspace, icon: KanbanSquare, action: () => onSelectTool('workspace') },
+      { id: 'mode-audio', group: t.cmdGroupModes, label: t.navAudio, icon: Mic, action: () => onSelectTool('audio') },
       { id: 'mode-text', group: t.cmdGroupModes, label: t.navText, icon: Sparkles, action: () => onSelectTool('text') },
+      { id: 'mode-math', group: t.cmdGroupModes, label: t.navMath, icon: Calculator, action: () => onSelectTool('math') },
+      { id: 'mode-forms', group: t.cmdGroupModes, label: t.navForms, icon: CheckSquare, action: () => onSelectTool('forms') },
+      { id: 'mode-pdf', group: t.cmdGroupModes, label: t.navPdf, icon: FileText, action: () => onSelectTool('pdf') },
       { id: 'mode-code', group: t.cmdGroupModes, label: t.navCode, icon: Code2, action: () => onSelectTool('code') },
       { id: 'mode-utils', group: t.cmdGroupModes, label: t.navUtils, icon: Wrench, action: () => onSelectTool('utils') },
-      { id: 'mode-toolbox', group: t.cmdGroupModes, label: t.toolboxTitle, icon: Compass, action: () => onSelectTool('toolbox') },
     ];
 
     const presetItems: CommandItem[] = presets.map((preset) => {
@@ -107,21 +121,24 @@ export function CommandPalette({
       };
     });
 
-    const themeItems: CommandItem[] = THEMES.map((theme) => ({
-      id: `theme-${theme.id}`,
-      group: 'Studio Themes',
-      label: theme.name,
-      desc: theme.subtitle,
-      icon: Palette,
-      badge: theme.id === themeId ? 'Active' : undefined,
-      action: () => onSelectTheme(theme.id),
-    }));
+    const themeItems: CommandItem[] = THEMES.map((theme) => {
+      const display = getLocalizedThemeDisplay(theme.id, s);
+      return {
+        id: `theme-${theme.id}`,
+        group: s.themeGroup,
+        label: display.name,
+        desc: display.subtitle,
+        icon: Palette,
+        badge: theme.id === themeId ? s.themeActive : undefined,
+        action: () => onSelectTheme(theme.id),
+      };
+    });
 
     const quick: CommandItem[] = [
       {
         id: 'act-tour',
         group: t.cmdGroupActions,
-        label: 'How It Works · Quick Tour',
+        label: s.tourTitle,
         icon: Play,
         action: onOpenTour,
       },
@@ -178,6 +195,7 @@ export function CommandPalette({
     onSelectTool,
     onToggleStripExif,
     presets,
+    s,
     t,
     themeId,
   ]);

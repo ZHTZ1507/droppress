@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { fmt, type SupportedLocale } from '../lib/i18n';
+import { STUDIO_TRANSLATIONS, type StudioTranslations } from '../lib/studioI18n';
 
 export type TourStep = 0 | 1 | 2;
 
@@ -20,13 +22,22 @@ interface HowItWorksModalProps {
   isOpen: boolean;
   initialStep?: TourStep;
   isMac: boolean;
+  locale?: SupportedLocale;
   onClose: () => void;
   onTrySamplePhoto: () => void;
   onTrySamplePdf: () => void;
   onTryBrokenJson: () => void;
 }
 
-function StageDragDrop({ compact, modKey }: { compact?: boolean; modKey: string }) {
+function StageDragDrop({
+  compact,
+  modKey,
+  dropHint,
+}: {
+  compact?: boolean;
+  modKey: string;
+  dropHint: string;
+}) {
   return (
     <div
       className={`relative flex items-center justify-center overflow-hidden rounded-xl border ${
@@ -63,7 +74,7 @@ function StageDragDrop({ compact, modKey }: { compact?: boolean; modKey: string 
           />
           {!compact && (
             <span className="font-mono-num text-[10.5px] opacity-80">
-              Drop or {modKey}+V
+              {fmt(dropHint, { mod: modKey })}
             </span>
           )}
         </div>
@@ -105,7 +116,13 @@ function StageDragDrop({ compact, modKey }: { compact?: boolean; modKey: string 
   );
 }
 
-function StageShrinkSplit({ compact }: { compact?: boolean }) {
+function StageShrinkSplit({
+  compact,
+  readyLabel,
+}: {
+  compact?: boolean;
+  readyLabel: string;
+}) {
   return (
     <div
       className={`relative flex flex-col justify-center gap-2.5 overflow-hidden rounded-xl border p-3 ${
@@ -163,7 +180,7 @@ function StageShrinkSplit({ compact }: { compact?: boolean }) {
             className="shrink-0 font-semibold"
             style={{ color: 'var(--success)' }}
           >
-            {compact ? '0.3s' : 'Discord Ready · 0.3s'}
+            {compact ? '0.3s' : readyLabel}
           </span>
         </div>
         <div
@@ -183,7 +200,13 @@ function StageShrinkSplit({ compact }: { compact?: boolean }) {
   );
 }
 
-function StagePrivacyShield({ compact }: { compact?: boolean }) {
+function StagePrivacyShield({
+  compact,
+  zeroUploaded,
+}: {
+  compact?: boolean;
+  zeroUploaded: string;
+}) {
   return (
     <div
       className={`relative flex items-center justify-center overflow-hidden rounded-xl border ${
@@ -246,7 +269,7 @@ function StagePrivacyShield({ compact }: { compact?: boolean }) {
           aria-hidden="true"
         />
         <span className="font-mono-num text-[10px] font-semibold text-[#4ADE80]">
-          0 KB uploaded
+          {zeroUploaded}
         </span>
       </div>
     </div>
@@ -255,6 +278,7 @@ function StagePrivacyShield({ compact }: { compact?: boolean }) {
 
 interface HowItWorksStripProps {
   isMac: boolean;
+  locale?: SupportedLocale;
   onOpenTour: (step: TourStep) => void;
   onTrySamplePhoto: () => void;
   onTrySamplePdf: () => void;
@@ -263,37 +287,39 @@ interface HowItWorksStripProps {
 
 export function HowItWorksStrip({
   isMac,
+  locale = 'en',
   onOpenTour,
   onTrySamplePhoto,
   onTrySamplePdf,
   onTryBrokenJson,
 }: HowItWorksStripProps) {
   const modKey = isMac ? '⌘' : 'Ctrl';
+  const s: StudioTranslations = STUDIO_TRANSLATIONS[locale];
 
   const cards: { step: TourStep; title: string; sub: string; node: ReactNode }[] = [
     {
       step: 0,
-      title: `Drop or ${modKey}+V Paste`,
-      sub: 'Instant file detection',
-      node: <StageDragDrop compact modKey={modKey} />,
+      title: fmt(s.tourStripDropTitle, { mod: modKey }),
+      sub: s.tourStripDropSub,
+      node: <StageDragDrop compact modKey={modKey} dropHint={s.tourDropOrPaste} />,
     },
     {
       step: 1,
-      title: 'Discord 10MB & BG Cut',
-      sub: '48.2 MB → 9.4 MB in 0.3s',
-      node: <StageShrinkSplit compact />,
+      title: s.tourStripShrinkTitle,
+      sub: s.tourStripShrinkSub,
+      node: <StageShrinkSplit compact readyLabel={s.tourDiscordReady} />,
     },
     {
       step: 2,
-      title: 'Offline Privacy Shield',
-      sub: 'Zero server uploads',
-      node: <StagePrivacyShield compact />,
+      title: s.tourStripPrivacyTitle,
+      sub: s.tourStripPrivacySub,
+      node: <StagePrivacyShield compact zeroUploaded={s.tourZeroUploaded} />,
     },
   ];
 
   return (
     <section
-      aria-label="How DropPress works"
+      aria-label={s.tourStripAria}
       className="mt-5 w-full max-w-4xl space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -304,7 +330,7 @@ export function HowItWorksStrip({
           style={{ color: 'var(--accent-text)' }}
         >
           <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-          <span>How It Works · Quick Tour</span>
+          <span>{s.tourTitle}</span>
         </button>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -314,7 +340,7 @@ export function HowItWorksStrip({
             className="dp-surface-btn inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-medium transition-all"
           >
             <ImageIcon className="h-3 w-3" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
-            Test Sample Photo
+            {s.tourBtnSamplePhoto}
           </button>
           <button
             type="button"
@@ -322,7 +348,7 @@ export function HowItWorksStrip({
             className="dp-surface-btn inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-medium transition-all"
           >
             <FileText className="h-3 w-3 text-[#4ADE80]" aria-hidden="true" />
-            Test Sample PDF
+            {s.tourBtnSamplePdf}
           </button>
           <button
             type="button"
@@ -330,7 +356,7 @@ export function HowItWorksStrip({
             className="dp-surface-btn inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-medium transition-all"
           >
             <Code2 className="h-3 w-3 text-[#FBBF24]" aria-hidden="true" />
-            Test Broken JSON
+            {s.tourBtnSampleJson}
           </button>
         </div>
       </div>
@@ -363,6 +389,7 @@ export function HowItWorksModal({
   isOpen,
   initialStep = 0,
   isMac,
+  locale = 'en',
   onClose,
   onTrySamplePhoto,
   onTrySamplePdf,
@@ -370,6 +397,7 @@ export function HowItWorksModal({
 }: HowItWorksModalProps) {
   const [step, setStep] = useState<TourStep>(initialStep);
   const modKey = isMac ? '⌘' : 'Ctrl';
+  const s = STUDIO_TRANSLATIONS[locale];
 
   useEffect(() => {
     if (isOpen) {
@@ -391,39 +419,27 @@ export function HowItWorksModal({
   }[] = [
     {
       id: 0,
-      badge: '01 · Input',
-      title: `Drag, Drop or ${modKey}+V Paste`,
-      desc: 'Drop videos, photos, GIFs, or PDFs anywhere on the window—or paste screenshots directly from your clipboard.',
-      bullets: [
-        'Instant file-type detection switches to the right controls automatically',
-        'Multi-file batch queues work across every format',
-        'Zero login walls or upload queues',
-      ],
-      visual: <StageDragDrop modKey={modKey} />,
+      badge: s.tourStep0Badge,
+      title: fmt(s.tourStep0Title, { mod: modKey }),
+      desc: s.tourStep0Desc,
+      bullets: [s.tourStep0B1, s.tourStep0B2, s.tourStep0B3],
+      visual: <StageDragDrop modKey={modKey} dropHint={s.tourDropOrPaste} />,
     },
     {
       id: 1,
-      badge: '02 · Compress',
-      title: '1-Click Discord 10MB Shrink & AI BG Removal',
-      desc: 'Pick a target cap like Discord 10MB or Email 20MB and watch live before/after savings with optional local AI cutout.',
-      bullets: [
-        '2-pass bitrate math hits 9.4 MB cleanly under Discord’s 10 MB cap',
-        'Transparent PNG background eraser & on-demand ONNX cutout',
-        'Interactive split-screen loupe to verify visual quality',
-      ],
-      visual: <StageShrinkSplit />,
+      badge: s.tourStep1Badge,
+      title: s.tourStep1Title,
+      desc: s.tourStep1Desc,
+      bullets: [s.tourStep1B1, s.tourStep1B2, s.tourStep1B3],
+      visual: <StageShrinkSplit readyLabel={s.tourDiscordReady} />,
     },
     {
       id: 2,
-      badge: '03 · Privacy',
-      title: 'Offline Privacy Shield',
-      desc: 'Every single byte stays inside your browser sandbox using Canvas, MediaRecorder, pdf-lib, and Web Crypto.',
-      bullets: [
-        '0 KB uploaded — works completely offline after first load',
-        'EXIF, GPS, and PDF author metadata scrubbing built in',
-        'Open Public Beta: all Pro tools unlocked free right now',
-      ],
-      visual: <StagePrivacyShield />,
+      badge: s.tourStep2Badge,
+      title: s.tourStep2Title,
+      desc: s.tourStep2Desc,
+      bullets: [s.tourStep2B1, s.tourStep2B2, s.tourStep2B3],
+      visual: <StagePrivacyShield zeroUploaded={s.tourZeroUploaded} />,
     },
   ];
 
@@ -453,13 +469,13 @@ export function HowItWorksModal({
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
             <h2 id="tour-modal-title" className="font-display text-[17px] font-bold">
-              How It Works · Quick Tour
+              {s.tourTitle}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close quick tour"
+            aria-label={s.tourCloseAria}
             className="dp-hover-row inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -470,7 +486,7 @@ export function HowItWorksModal({
           {/* Step switcher tabs */}
           <div
             role="tablist"
-            aria-label="Tour steps"
+            aria-label={s.tourStepsAria}
             className="grid grid-cols-3 gap-2"
           >
             {steps.map((s) => {
@@ -532,11 +548,11 @@ export function HowItWorksModal({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: 'var(--accent-text)' }}>
-                Try it live with a generated sample
+                {s.tourSampleHeading}
               </span>
               <span className="inline-flex items-center gap-1 font-mono-num text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
                 <Lock className="h-3 w-3" aria-hidden="true" />
-                100% local
+                {s.tourSampleLocal}
               </span>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -549,7 +565,7 @@ export function HowItWorksModal({
                 className="dp-surface-btn inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[11.5px] font-semibold transition-all"
               >
                 <ImageIcon className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
-                Test with Sample Photo
+                {s.tourModalSamplePhoto}
               </button>
               <button
                 type="button"
@@ -560,7 +576,7 @@ export function HowItWorksModal({
                 className="dp-surface-btn inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[11.5px] font-semibold transition-all"
               >
                 <FileText className="h-3.5 w-3.5 shrink-0 text-[#4ADE80]" aria-hidden="true" />
-                Test with Sample PDF
+                {s.tourModalSamplePdf}
               </button>
               <button
                 type="button"
@@ -571,7 +587,7 @@ export function HowItWorksModal({
                 className="dp-surface-btn inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[11.5px] font-semibold transition-all"
               >
                 <Code2 className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]" aria-hidden="true" />
-                Test with Broken JSON
+                {s.tourModalSampleJson}
               </button>
             </div>
           </div>
