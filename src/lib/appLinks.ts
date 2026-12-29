@@ -2,6 +2,7 @@
  * Canonical public URLs for DropPress sharing and beta feedback.
  */
 export const DROPPRESS_SHARE_URL = 'https://droppress.vercel.app';
+export const DROPPRESS_REPO_URL = 'https://github.com/ZHTZ1507/droppress';
 export const DROPPRESS_ISSUES_URL = 'https://github.com/ZHTZ1507/droppress/issues';
 
 /**

@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Box,
   Calculator,
   CheckSquare,
   Code2,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { SupportedLocale, Translations } from '../lib/i18nTypes';
 import type { ToolModule } from '../lib/smartRouter';
+import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
 import { UX_LOCALES } from '../lib/uxLocales';
 
 interface AllToolsViewProps {
@@ -37,6 +39,7 @@ export function AllToolsView({ locale, t, onSelectTool }: AllToolsViewProps) {
     { id: 'pdf', title: u.cardPdfTitle, desc: u.cardPdfDesc, icon: FileText },
     { id: 'photo', title: t.navPhoto, desc: u.photoSimpleHint, icon: Layers },
     { id: 'design', title: t.navDesign, desc: u.cardStudioDesc, icon: PenTool },
+    { id: 'studio3d', title: STUDIO3D_LOCALES[locale].navTitle, desc: STUDIO3D_LOCALES[locale].allToolsDesc, icon: Box },
     { id: 'audio', title: t.navAudio, desc: u.audioSimpleHint, icon: Mic },
     { id: 'text', title: t.navText, desc: u.textSimpleHint, icon: Sparkles },
     { id: 'workspace', title: t.navWorkspace, desc: u.cardAllDesc, icon: KanbanSquare },

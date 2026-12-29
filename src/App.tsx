@@ -24,12 +24,14 @@ import { BgRemovalStudioModal } from './components/BgRemovalStudioModal';
 import { CommandPalette } from './components/CommandPalette';
 import { CompareModal } from './components/CompareModal';
 import { DropzoneEmpty, type QuickStartTask } from './components/DropzoneEmpty';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { FileQueue } from './components/FileQueue';
 import { FooterBar } from './components/FooterBar';
 import { Header } from './components/Header';
 import { HowItWorksModal, type TourStep } from './components/HowItWorksModal';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import { PresetsModal } from './components/PresetsModal';
+import { PrivacyModal } from './components/PrivacyModal';
 import { ProModal } from './components/ProModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { Sidebar, type ToolModule } from './components/Sidebar';
@@ -72,7 +74,9 @@ import {
 } from './lib/sampleFiles';
 import { detectLargeFiles, isShortcutsCheatSheetKey, type LargeFileReport } from './lib/fileGuardrails';
 import { POLISH_LOCALES } from './lib/polishLocales';
+import type { QuickRecipe } from './lib/shareCard';
 import { routeDroppedFiles } from './lib/smartRouter';
+import { STUDIO3D_LOCALES } from './lib/studio3dLocales';
 import { STUDIO_TRANSLATIONS } from './lib/studioI18n';
 import { activateWaitingServiceWorker, registerAppServiceWorker } from './lib/swRegister';
 import { UX_LOCALES } from './lib/uxLocales';
@@ -136,6 +140,9 @@ const CodeStudioView = lazy(() =>
 );
 const QuickUtilsView = lazy(() =>
   import('./components/QuickUtilsView').then((m) => ({ default: m.QuickUtilsView }))
+);
+const Studio3DView = lazy(() =>
+  import('./components/Studio3DView').then((m) => ({ default: m.Studio3DView }))
 );
 
 interface ToastState {
@@ -208,12 +215,15 @@ export default function App() {
   const [pdfMergeSeed, setPdfMergeSeed] = useState<{ files: File[]; token: number } | null>(null);
   const [audioSeed, setAudioSeed] = useState<{ file: File; token: number } | null>(null);
   const [textSeed, setTextSeed] = useState<{ file: File; token: number } | null>(null);
+  const [studio3dSeed, setStudio3dSeed] = useState<{ file: File; token: number } | null>(null);
   const [photoSeed] = useState<{ file: File; token: number } | null>(null);
   const [license, setLicense] = useState<VerifiedLicense | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [presetsModalOpen, setPresetsModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [toolResetKey, setToolResetKey] = useState(0);
   const [compareItem, setCompareItem] = useState<DropItem | null>(null);
   const [cutoutStudioItem, setCutoutStudioItem] = useState<DropItem | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -271,10 +281,14 @@ export default function App() {
     document.documentElement.lang = resolvedLocale;
   }, [resolvedLocale]);
 
-  // Decode self-contained #r=<token> short links locally and record click count
+  // Decode self-contained #r=<token> short links and #privacy modal hash locally
   useEffect(() => {
     const checkHash = () => {
       const hash = window.location.hash;
+      if (hash === '#privacy') {
+        setPrivacyOpen(true);
+        return;
+      }
       if (!hash.startsWith('#r=')) return;
       const decoded = decodeShortLinkToken(hash);
       if (decoded) {
@@ -389,6 +403,38 @@ export default function App() {
     setVaultEntries([]);
   }, []);
 
+  const handleOpenPrivacy = useCallback(() => {
+    setPrivacyOpen(true);
+    if (window.location.hash !== '#privacy') {
+      window.history.replaceState(null, '', '#privacy');
+    }
+  }, []);
+
+  const handleClosePrivacy = useCallback(() => {
+    setPrivacyOpen(false);
+    if (window.location.hash === '#privacy') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, []);
+
+  const handleClearAllLocalData = useCallback(async () => {
+    await handleClearVault();
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith('droppress.') && key !== 'droppress.license.v1') {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+    } catch {
+      // Ignore storage quota or sandbox errors
+    }
+    setCustomPresets([]);
+    showToast('success', 'All local vault files, presets, and workspace data cleared.');
+  }, [handleClearVault, showToast]);
+
   useEffect(() => {
     return () => {
       itemsRef.current.forEach(revokeItemUrls);
@@ -412,6 +458,13 @@ export default function App() {
       // Smart Auto-Router: detect file type and immediately jump to matching studio tool
       const decision = routeDroppedFiles(list);
       const token = Date.now();
+
+      if (decision.targetTool === 'studio3d' && list.length === 1) {
+        setStudio3dSeed({ file: list[0], token });
+        setActiveTool('studio3d');
+        showToast('info', fmt(u.smartRoutedToast, { name: list[0].name }));
+        return;
+      }
 
       if (decision.targetTool === 'video' && list.length === 1) {
         setVideoSeed({ file: list[0], token });
@@ -625,6 +678,55 @@ export default function App() {
       setActiveTool('media');
     }
   }, []);
+
+  const handleRunRecipe = useCallback(
+    (recipeId: QuickRecipe['id']) => {
+      if (recipeId === 'discord-clean') {
+        setActivePresetId('discord-10');
+        setVideoSettings((prev) => ({
+          ...prev,
+          targetSizeMb: 9.6,
+          maxHeight: 720,
+          muteAudio: false,
+        }));
+        setActiveTool('video');
+        showToast('info', 'Recipe ready: drop a video for 9.6 MB 720p Discord export.');
+      } else if (recipeId === 'social-photo') {
+        setActivePresetId(null);
+        setImageSettings((prev) => ({
+          ...prev,
+          format: 'image/webp',
+          quality: 86,
+          maxDimension: 1920,
+          stripMetadata: true,
+        }));
+        setMediaQuickMode('bg');
+        setActiveTool('media');
+        showToast('info', 'Recipe ready: EXIF/GPS scrub + 1920px WebP cutout.');
+      } else if (recipeId === 'safe-pdf') {
+        setPdfSettings((prev) => ({
+          ...prev,
+          mode: 'merge',
+          stripMetadata: true,
+        }));
+        setActiveTool('pdf');
+        showToast('info', 'Recipe ready: merge PDFs with metadata stripping & watermark.');
+      } else if (recipeId === 'webp-favicon') {
+        setActivePresetId(null);
+        setImageSettings((prev) => ({
+          ...prev,
+          format: 'image/webp',
+          quality: 80,
+          maxDimension: 1280,
+          stripMetadata: true,
+        }));
+        setMediaQuickMode('photos');
+        setActiveTool('media');
+        showToast('info', 'Recipe ready: WebP 80% quality + 1280px cap.');
+      }
+    },
+    [showToast]
+  );
 
   const handleSelectPreset = useCallback(
     (preset: Preset) => {
@@ -1057,6 +1159,7 @@ export default function App() {
         setCommandOpen(false);
         setTourOpen(false);
         setProModalOpen(false);
+        handleClosePrivacy();
         setPresetsModalOpen(false);
         setShortcutsModalOpen(false);
         setCompareItem(null);
@@ -1101,7 +1204,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, commandOpen, handleOpenPicker, handleProcessAll, presetsModalOpen, proModalOpen, shortcutsModalOpen]);
+  }, [activeTool, commandOpen, handleClosePrivacy, handleOpenPicker, handleProcessAll, presetsModalOpen, proModalOpen, shortcutsModalOpen]);
 
   const handleActivateLicense = useCallback(
     (verified: VerifiedLicense) => {
@@ -1174,9 +1277,10 @@ export default function App() {
       text: t.navText,
       code: t.navCode,
       utils: t.navUtils,
+      studio3d: STUDIO3D_LOCALES[resolvedLocale].navTitle,
     };
     return titles[activeTool] ?? 'DropPress';
-  }, [activeTool, t, u.allToolsTitle]);
+  }, [activeTool, resolvedLocale, t, u.allToolsTitle]);
 
   const lazyFallback = (
     <div className="flex flex-1 items-center justify-center bg-transparent text-[#8B95A7]">
@@ -1192,7 +1296,7 @@ export default function App() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/*,video/*,audio/*,application/pdf,.pdf,application/json,.json,text/*,.avif,.webp,.heic,.heif,.mov,.mp4,.m4v,.mkv,.webm,.csv,.md,.txt"
+        accept="image/*,video/*,audio/*,application/pdf,.pdf,application/json,.json,text/*,.avif,.webp,.heic,.heif,.mov,.mp4,.m4v,.mkv,.webm,.csv,.md,.txt,.glb,.gltf,.obj,.stl"
         onChange={(e) => {
           if (e.target.files?.length) addFiles(e.target.files);
           e.target.value = '';
@@ -1383,6 +1487,7 @@ export default function App() {
                   loadingSample={loadingSample}
                   onOpenPicker={handleOpenPicker}
                   onQuickStart={handleQuickStart}
+                  onRunRecipe={handleRunRecipe}
                   onTrySamplePhoto={() => void handleTrySamplePhoto()}
                   onTrySampleVideo={() => void handleTrySampleVideo()}
                   onTrySamplePdf={() => void handleTrySamplePdf()}
@@ -1410,6 +1515,7 @@ export default function App() {
                   onCompareItem={(item) => setCompareItem(item)}
                   onRequestProForReorder={() => setProModalOpen(true)}
                   onOpenStudio={(tool) => setActiveTool(tool)}
+                  onNotify={showToast}
                 />
                 <InspectorPanel
                   activeTab={activeTab}
@@ -1442,6 +1548,7 @@ export default function App() {
                   bgAiProgress={bgAiProgress}
                   onOpenSavePreset={() => setPresetsModalOpen(true)}
                   onOpenProModal={() => setProModalOpen(true)}
+                  onNotify={showToast}
                 />
               </main>
             ))}
@@ -1458,39 +1565,78 @@ export default function App() {
           )}
 
           {activeTool === 'photo' && (
-            <Suspense fallback={lazyFallback}>
-              <PhotoStudioView
-                locale={resolvedLocale}
-                initialFile={photoSeed}
-                onNotify={showToast}
-                onSaveToVault={handleSaveToVault}
-              />
-            </Suspense>
+            <ErrorBoundary
+              key={`photo-${toolResetKey}`}
+              variant="tool"
+              title="Photo Studio Recovery"
+              onReset={() => setToolResetKey((k) => k + 1)}
+            >
+              <Suspense fallback={lazyFallback}>
+                <PhotoStudioView
+                  locale={resolvedLocale}
+                  initialFile={photoSeed}
+                  onNotify={showToast}
+                  onSaveToVault={handleSaveToVault}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {activeTool === 'video' && (
-            <Suspense fallback={lazyFallback}>
-              <VideoShrinkerView
-                locale={resolvedLocale}
-                initialFile={videoSeed}
-                isPro={isPro}
-                t={t}
-                onOpenProModal={() => setProModalOpen(true)}
-                onNotify={showToast}
-                onOpenPhotoBundle={() => setActiveTool('photo')}
-                onSaveToVault={handleSaveToVault}
-              />
-            </Suspense>
+            <ErrorBoundary
+              key={`video-${toolResetKey}`}
+              variant="tool"
+              title="Video Studio Recovery"
+              onReset={() => setToolResetKey((k) => k + 1)}
+            >
+              <Suspense fallback={lazyFallback}>
+                <VideoShrinkerView
+                  locale={resolvedLocale}
+                  initialFile={videoSeed}
+                  isPro={isPro}
+                  t={t}
+                  onOpenProModal={() => setProModalOpen(true)}
+                  onNotify={showToast}
+                  onOpenPhotoBundle={() => setActiveTool('photo')}
+                  onSaveToVault={handleSaveToVault}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {activeTool === 'design' && (
-            <Suspense fallback={lazyFallback}>
-              <DesignStudioView
-                locale={resolvedLocale}
-                onNotify={showToast}
-                onSaveToVault={handleSaveToVault}
-              />
-            </Suspense>
+            <ErrorBoundary
+              key={`design-${toolResetKey}`}
+              variant="tool"
+              title="Design Studio Recovery"
+              onReset={() => setToolResetKey((k) => k + 1)}
+            >
+              <Suspense fallback={lazyFallback}>
+                <DesignStudioView
+                  locale={resolvedLocale}
+                  onNotify={showToast}
+                  onSaveToVault={handleSaveToVault}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+
+          {activeTool === 'studio3d' && (
+            <ErrorBoundary
+              key={`3d-${toolResetKey}`}
+              variant="tool"
+              title="3D Studio Recovery"
+              onReset={() => setToolResetKey((k) => k + 1)}
+            >
+              <Suspense fallback={lazyFallback}>
+                <Studio3DView
+                  locale={resolvedLocale}
+                  initialFile={studio3dSeed}
+                  onNotify={showToast}
+                  onSaveToVault={handleSaveToVault}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {activeTool === 'workspace' && (
@@ -1500,29 +1646,43 @@ export default function App() {
           )}
 
           {activeTool === 'audio' && (
-            <Suspense fallback={lazyFallback}>
-              <AudioStudioView
-                locale={resolvedLocale}
-                initialFile={audioSeed}
-                onNotify={showToast}
-                onSaveToVault={handleSaveToVault}
-              />
-            </Suspense>
+            <ErrorBoundary
+              key={`audio-${toolResetKey}`}
+              variant="tool"
+              title="Audio Studio Recovery"
+              onReset={() => setToolResetKey((k) => k + 1)}
+            >
+              <Suspense fallback={lazyFallback}>
+                <AudioStudioView
+                  locale={resolvedLocale}
+                  initialFile={audioSeed}
+                  onNotify={showToast}
+                  onSaveToVault={handleSaveToVault}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {activeTool === 'pdf' && (
-            <Suspense fallback={lazyFallback}>
-              <PdfToolkitView
-                locale={resolvedLocale}
-                initialFile={pdfSeed}
-                initialMergeFiles={pdfMergeSeed}
-                isPro={isPro}
-                t={t}
-                onOpenProModal={() => setProModalOpen(true)}
-                onNotify={showToast}
-                onSaveToVault={handleSaveToVault}
-              />
-            </Suspense>
+            <ErrorBoundary
+              key={`pdf-${toolResetKey}`}
+              variant="tool"
+              title="PDF Toolkit Recovery"
+              onReset={() => setToolResetKey((k) => k + 1)}
+            >
+              <Suspense fallback={lazyFallback}>
+                <PdfToolkitView
+                  locale={resolvedLocale}
+                  initialFile={pdfSeed}
+                  initialMergeFiles={pdfMergeSeed}
+                  isPro={isPro}
+                  t={t}
+                  onOpenProModal={() => setProModalOpen(true)}
+                  onNotify={showToast}
+                  onSaveToVault={handleSaveToVault}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {activeTool === 'text' && (
@@ -1596,6 +1756,7 @@ export default function App() {
         t={t}
         onOpenPresets={() => setPresetsModalOpen(true)}
         onOpenProModal={() => setProModalOpen(true)}
+        onOpenPrivacy={handleOpenPrivacy}
         onOpenShortcuts={() => setShortcutsModalOpen(true)}
         onNotify={showToast}
       />
@@ -1611,12 +1772,23 @@ export default function App() {
         onNotify={showToast}
       />
 
+      <PrivacyModal
+        isOpen={privacyOpen}
+        vaultCount={vaultEntries.length}
+        onClose={handleClosePrivacy}
+        onClearAllLocalData={handleClearAllLocalData}
+      />
+
       <ProModal
         isOpen={proModalOpen}
         license={license}
         locale={resolvedLocale}
         t={t}
         onClose={() => setProModalOpen(false)}
+        onOpenPrivacy={() => {
+          setProModalOpen(false);
+          handleOpenPrivacy();
+        }}
         onActivate={handleActivateLicense}
         onDeactivate={handleDeactivateLicense}
         onNotify={showToast}
@@ -1713,6 +1885,7 @@ export default function App() {
           setActiveTool('media');
         }}
         onOpenPresets={() => setPresetsModalOpen(true)}
+        onOpenPrivacy={handleOpenPrivacy}
         onOpenShortcuts={() => setShortcutsModalOpen(true)}
         onOpenProModal={() => setProModalOpen(true)}
       />

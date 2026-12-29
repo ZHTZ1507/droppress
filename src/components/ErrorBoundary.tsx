@@ -5,6 +5,9 @@ import { POLISH_LOCALES } from '../lib/polishLocales';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
+  variant?: 'global' | 'tool';
+  title?: string;
+  onReset?: () => void;
 }
 
 interface ErrorBoundaryState {
@@ -14,7 +17,7 @@ interface ErrorBoundaryState {
 }
 
 /**
- * Global React Error Boundary so a single corrupted file or rendering failure
+ * React Error Boundary (global or per-tool) so a single corrupted file or WebGL failure
  * never crashes DropPress into a blank screen.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -38,6 +41,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   private handleReload = (): void => {
+    if (this.props.variant === 'tool') {
+      this.props.onReset?.();
+      this.setState({ hasError: false, errorMessage: '', showDetails: false });
+      return;
+    }
     window.location.reload();
   };
 
@@ -52,13 +60,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     const locale = resolveLocale(loadLocalePreference());
     const p = POLISH_LOCALES[locale];
+    const isTool = this.props.variant === 'tool';
 
     return (
       <div
         role="alert"
-        className="flex min-h-dvh w-screen items-center justify-center p-6"
+        className={`flex w-full items-center justify-center p-6 ${
+          isTool ? 'min-h-[360px] flex-1' : 'min-h-dvh w-screen'
+        }`}
         style={{
-          backgroundColor: 'var(--bg-canvas, #090D16)',
+          backgroundColor: isTool ? 'transparent' : 'var(--bg-canvas, #090D16)',
           color: 'var(--text-primary, #EEF0F4)',
         }}
       >
@@ -74,32 +85,36 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </div>
 
           <h1 className="font-display mt-4 text-[20px] font-bold tracking-tight">
-            {p.errorTitle}
+            {this.props.title || p.errorTitle}
           </h1>
           <p
             className="mt-2 text-[13.5px] leading-relaxed"
             style={{ color: 'var(--text-secondary, #98A2B3)' }}
           >
-            {p.errorSubtitle}
+            {isTool
+              ? 'This tool hit an unexpected file or WebGL issue. Reload it cleanly without losing your workspace.'
+              : p.errorSubtitle}
           </p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
               onClick={this.handleReload}
-              className="dp-accent-btn inline-flex h-10 items-center justify-center gap-2 rounded-xl px-5 text-[13.5px] font-semibold"
+              className="dp-accent-btn touch-manipulation inline-flex h-10 items-center justify-center gap-2 rounded-xl px-5 text-[13.5px] font-semibold"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              {p.errorReloadBtn}
+              {isTool ? 'Reload Tool' : p.errorReloadBtn}
             </button>
-            <button
-              type="button"
-              onClick={this.handleRecover}
-              className="dp-surface-btn inline-flex h-10 items-center justify-center gap-2 rounded-xl border px-4 text-[13px] font-medium"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              {p.errorTryAgainBtn}
-            </button>
+            {!isTool && (
+              <button
+                type="button"
+                onClick={this.handleRecover}
+                className="dp-surface-btn touch-manipulation inline-flex h-10 items-center justify-center gap-2 rounded-xl border px-4 text-[13px] font-medium"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                {p.errorTryAgainBtn}
+              </button>
+            )}
           </div>
 
           {this.state.errorMessage && (

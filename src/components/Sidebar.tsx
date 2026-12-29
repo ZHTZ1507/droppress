@@ -1,4 +1,5 @@
 import {
+  Box,
   FileText,
   Film,
   Grid,
@@ -8,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { SupportedLocale, Translations } from '../lib/i18nTypes';
 import type { ToolModule } from '../lib/smartRouter';
+import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
 import { UX_LOCALES } from '../lib/uxLocales';
 
 export type { ToolModule };
@@ -25,19 +27,22 @@ const CORE_MODULE_IDS: ReadonlySet<ToolModule> = new Set([
   'pdf',
   'photo',
   'design',
+  'studio3d',
   'all-tools',
 ]);
 
 export function Sidebar({ activeTool, locale, t, onSelectTool }: SidebarProps) {
   const u = UX_LOCALES[locale];
+  const s3d = STUDIO3D_LOCALES[locale];
 
-  // Clean, spacious 6-icon core navigation rail (secondary tools live under All Tools & Ctrl+K)
+  // Clean, spacious core navigation rail (secondary tools live under All Tools & Ctrl+K)
   const desktopNavItems: { id: ToolModule; label: string; icon: typeof Home }[] = [
     { id: 'media', label: u.mobileHome, icon: Home },
     { id: 'video', label: t.navVideo, icon: Film },
     { id: 'pdf', label: t.navPdf, icon: FileText },
     { id: 'photo', label: t.navPhoto, icon: Layers },
     { id: 'design', label: t.navDesign, icon: PenTool },
+    { id: 'studio3d', label: s3d.navTitle, icon: Box },
     { id: 'all-tools', label: u.mobileAll, icon: Grid },
   ];
 
@@ -47,6 +52,7 @@ export function Sidebar({ activeTool, locale, t, onSelectTool }: SidebarProps) {
     { id: 'video', label: u.mobileVideo, icon: Film },
     { id: 'pdf', label: u.mobilePdf, icon: FileText },
     { id: 'photo', label: u.mobileStudio, icon: Layers },
+    { id: 'studio3d', label: s3d.navShort, icon: Box },
     { id: 'design', label: t.navDesign.split(' ')[0] || 'Design', icon: PenTool },
     { id: 'all-tools', label: u.mobileAll, icon: Grid },
   ];

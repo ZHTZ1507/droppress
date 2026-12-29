@@ -42,6 +42,7 @@ interface ProModalProps {
   onClose: () => void;
   onActivate: (license: VerifiedLicense) => void;
   onDeactivate: () => void;
+  onOpenPrivacy?: () => void;
   onNotify?: (tone: 'success' | 'info' | 'error', message: string) => void;
 }
 
@@ -53,6 +54,7 @@ export function ProModal({
   onClose,
   onActivate,
   onDeactivate,
+  onOpenPrivacy,
   onNotify,
 }: ProModalProps) {
   const p = POLISH_LOCALES[locale];
@@ -320,6 +322,21 @@ export function ProModal({
                 </div>
                 <p className="text-center text-[11px] font-medium tracking-[0.01em] text-[#7D8798]">
                   {t.betaTrustLine}
+                  {onOpenPrivacy && (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenPrivacy();
+                        }}
+                        className="underline decoration-white/30 underline-offset-2 transition-colors hover:text-[#67E8F9]"
+                      >
+                        Privacy Policy
+                      </button>
+                    </>
+                  )}
                 </p>
               </div>
 

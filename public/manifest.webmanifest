@@ -2,13 +2,19 @@
   "id": "/",
   "name": "DropPress",
   "short_name": "DropPress",
-  "description": "Local-first universal file & media dropzone for instant offline compression and PDF merging.",
+  "description": "Local-first universal file, 3D & media studio for instant offline compression, AI background removal, and PDF editing.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#0B0D10",
-  "background_color": "#0B0D10",
+  "theme_color": "#090D16",
+  "background_color": "#090D16",
   "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "/pwa-192x192.png",
       "sizes": "192x192",

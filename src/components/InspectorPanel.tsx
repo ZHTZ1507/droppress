@@ -2,21 +2,30 @@ import {
   BookmarkPlus,
   Camera,
   CheckCircle2,
+  Copy,
   Download,
   Eraser,
   FolderArchive,
   Lock,
   Play,
   RotateCcw,
+  Share2,
   Shield,
   Sparkles,
   Square,
 } from 'lucide-react';
+import { copyTextSafely } from '../lib/appLinks';
 import { calculateTwoPassBitrate } from '../lib/bitrateMath';
 import { formatBytes } from '../lib/format';
 import { fmt, getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
+import {
+  copyBlobToClipboard,
+  formatSavingsHeadline,
+  generateSavingsCardBlob,
+} from '../lib/shareCard';
 import { formatSavedBanner } from '../lib/smartRouter';
 import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
+import { triggerDownload } from '../lib/zipExporter';
 import type {
   DropItem,
   ImageOutputFormat,
@@ -65,6 +74,7 @@ interface InspectorPanelProps {
   bgAiProgress: { pct: number; label: string } | null;
   onOpenSavePreset: () => void;
   onOpenProModal: () => void;
+  onNotify?: (tone: 'info' | 'success' | 'error', message: string) => void;
 }
 
 const IMAGE_FORMATS: { id: ImageOutputFormat; label: string }[] = [
@@ -114,6 +124,7 @@ export function InspectorPanel({
   bgAiProgress,
   onOpenSavePreset,
   onOpenProModal,
+  onNotify,
 }: InspectorPanelProps) {
   const u = UX_LOCALES[locale];
   const sp = STUDIO_PRO_LOCALES[locale];
@@ -224,14 +235,94 @@ export function InspectorPanel({
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="font-mono-num">{savedBannerText}</span>
             </div>
-            {completedCount === 1 && completedItems[0] && (
+            {completedCount === 1 && completedItems[0]?.output && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onDownloadItem(completedItems[0])}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#22C55E] px-3 text-[12.5px] font-semibold text-[#052E16] hover:bg-[#4ADE80] sm:min-h-[36px]"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  {u.downloadResult}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const item = completedItems[0];
+                    if (!item.output) return;
+                    const { shareText } = formatSavingsHeadline(item.file.size, item.output.size);
+                    const mode = await copyBlobToClipboard(
+                      item.output.blob,
+                      `${item.output.filename} · ${shareText}`
+                    );
+                    onNotify?.(
+                      mode === 'failed' ? 'error' : 'success',
+                      mode === 'image'
+                        ? 'Copied image to clipboard.'
+                        : mode === 'text'
+                          ? 'Copied result summary to clipboard.'
+                          : 'Clipboard write unavailable.'
+                    );
+                  }}
+                  title="Copy to Clipboard"
+                  aria-label="Copy result to clipboard"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#22C55E]/40 bg-[#052E16]/45 text-[#4ADE80] transition-colors hover:bg-[#22C55E]/20 sm:min-h-[36px] sm:min-w-[36px]"
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const item = completedItems[0];
+                    if (!item.output) return;
+                    try {
+                      const card = await generateSavingsCardBlob({
+                        filename: item.output.filename,
+                        originalBytes: item.file.size,
+                        outputBytes: item.output.size,
+                      });
+                      const cardUrl = URL.createObjectURL(card);
+                      triggerDownload(cardUrl, `droppress-savings-${Date.now()}.png`);
+                      window.setTimeout(() => URL.revokeObjectURL(cardUrl), 8000);
+                      const { shareText } = formatSavingsHeadline(item.file.size, item.output.size);
+                      await copyTextSafely(shareText);
+                      onNotify?.('success', 'Saved 1200×630 Share Card & copied stats!');
+                    } catch {
+                      onNotify?.('error', 'Could not generate Share Savings Card.');
+                    }
+                  }}
+                  title="Share Savings Card"
+                  aria-label="Share savings card"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#06B6D4]/40 bg-[#052E16]/45 text-[#67E8F9] transition-colors hover:bg-[#06B6D4]/20 sm:min-h-[36px] sm:min-w-[36px]"
+                >
+                  <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            {completedCount > 1 && (
               <button
                 type="button"
-                onClick={() => onDownloadItem(completedItems[0])}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#22C55E] px-3 text-[12.5px] font-semibold text-[#052E16] hover:bg-[#4ADE80] sm:min-h-[36px]"
+                onClick={async () => {
+                  try {
+                    const card = await generateSavingsCardBlob({
+                      filename: `${completedCount} files batch`,
+                      originalBytes: totalInputBytes,
+                      outputBytes: totalOutputBytes,
+                    });
+                    const cardUrl = URL.createObjectURL(card);
+                    triggerDownload(cardUrl, `droppress-savings-${Date.now()}.png`);
+                    window.setTimeout(() => URL.revokeObjectURL(cardUrl), 8000);
+                    const { shareText } = formatSavingsHeadline(totalInputBytes, totalOutputBytes);
+                    await copyTextSafely(shareText);
+                    onNotify?.('success', 'Saved 1200×630 Share Card & copied stats!');
+                  } catch {
+                    onNotify?.('error', 'Could not generate Share Savings Card.');
+                  }
+                }}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#06B6D4]/40 bg-[#052E16]/40 px-3 text-[12px] font-semibold text-[#67E8F9] hover:bg-[#06B6D4]/18 sm:min-h-[32px]"
               >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                {u.downloadResult}
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Share Savings Card
               </button>
             )}
           </div>

@@ -11,6 +11,7 @@ export type ToolModule =
   | 'pdf'
   | 'code'
   | 'utils'
+  | 'studio3d'
   | 'all-tools';
 
 export type RoutedFileCategory =
@@ -21,11 +22,13 @@ export type RoutedFileCategory =
   | 'audio'
   | 'code'
   | 'text'
+  | 'model3d'
   | 'unsupported';
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'avif', 'ico', 'bmp', 'heic']);
 const VIDEO_EXTS = new Set(['mp4', 'mov', 'webm', 'mkv', 'm4v', 'avi']);
 const AUDIO_EXTS = new Set(['mp3', 'wav', 'm4a', 'ogg', 'aac', 'flac', 'opus']);
+const MODEL3D_EXTS = new Set(['glb', 'gltf', 'obj', 'stl']);
 const CODE_EXTS = new Set([
   'json',
   'csv',
@@ -58,6 +61,7 @@ export function classifyFileDestination(file: {
   const ext = getExt(file.name);
 
   if (mime === 'image/gif' || ext === 'gif') return 'gif';
+  if (mime.startsWith('model/') || MODEL3D_EXTS.has(ext)) return 'model3d';
   if (mime.startsWith('image/') || IMAGE_EXTS.has(ext)) return 'image';
   if (mime.startsWith('video/') || VIDEO_EXTS.has(ext)) return 'video';
   if (mime === 'application/pdf' || ext === 'pdf') return 'pdf';
@@ -100,6 +104,9 @@ export function routeDroppedFiles(
 
   if (files.length === 1) {
     const k = kinds[0];
+    if (k === 'model3d') {
+      return { targetTool: 'studio3d', kindSummary: 'model3d' };
+    }
     if (k === 'video') {
       return { targetTool: 'video', kindSummary: 'video' };
     }

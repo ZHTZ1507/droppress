@@ -1,8 +1,9 @@
-const CACHE_NAME = 'droppress-shell-v2';
+const CACHE_NAME = 'droppress-shell-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/favicon.svg',
   '/icon.svg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',

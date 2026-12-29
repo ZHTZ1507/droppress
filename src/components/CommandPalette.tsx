@@ -1,4 +1,5 @@
 import {
+  Box,
   Calculator,
   CheckSquare,
   Code2,
@@ -18,6 +19,7 @@ import {
   Play,
   Search,
   Shield,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Wrench,
@@ -25,6 +27,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
+import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
 import { STUDIO_TRANSLATIONS, getLocalizedThemeDisplay } from '../lib/studioI18n';
 import { THEMES, type ThemeId } from '../lib/themes';
 import type { Preset } from '../lib/types';
@@ -59,6 +62,7 @@ interface CommandPaletteProps {
   onOpenPresets: () => void;
   onOpenShortcuts: () => void;
   onOpenProModal: () => void;
+  onOpenPrivacy?: () => void;
 }
 
 export function CommandPalette({
@@ -79,6 +83,7 @@ export function CommandPalette({
   onOpenPresets,
   onOpenShortcuts,
   onOpenProModal,
+  onOpenPrivacy,
 }: CommandPaletteProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const [query, setQuery] = useState('');
@@ -100,6 +105,7 @@ export function CommandPalette({
       { id: 'mode-photo', group: t.cmdGroupModes, label: t.navPhoto, icon: Layers, action: () => onSelectTool('photo') },
       { id: 'mode-video', group: t.cmdGroupModes, label: t.navVideo, icon: Film, action: () => onSelectTool('video') },
       { id: 'mode-design', group: t.cmdGroupModes, label: t.navDesign, icon: PenTool, action: () => onSelectTool('design') },
+      { id: 'mode-studio3d', group: t.cmdGroupModes, label: STUDIO3D_LOCALES[locale].navTitle, desc: STUDIO3D_LOCALES[locale].allToolsDesc, icon: Box, action: () => onSelectTool('studio3d') },
       { id: 'mode-workspace', group: t.cmdGroupModes, label: t.navWorkspace, icon: KanbanSquare, action: () => onSelectTool('workspace') },
       { id: 'mode-audio', group: t.cmdGroupModes, label: t.navAudio, icon: Mic, action: () => onSelectTool('audio') },
       { id: 'mode-text', group: t.cmdGroupModes, label: t.navText, icon: Sparkles, action: () => onSelectTool('text') },
@@ -183,6 +189,18 @@ export function CommandPalette({
         badge: 'P',
         action: onOpenProModal,
       },
+      ...(onOpenPrivacy
+        ? [
+            {
+              id: 'act-privacy',
+              group: t.cmdGroupActions,
+              label: 'Privacy Policy',
+              desc: 'Local-first storage, clear device data & open-source link',
+              icon: ShieldCheck,
+              action: onOpenPrivacy,
+            } satisfies CommandItem,
+          ]
+        : []),
     ];
 
     return [...modes, ...themeItems, ...presetItems, ...quick];
@@ -191,6 +209,7 @@ export function CommandPalette({
     locale,
     onOpenPicker,
     onOpenPresets,
+    onOpenPrivacy,
     onOpenProModal,
     onOpenShortcuts,
     onOpenTour,

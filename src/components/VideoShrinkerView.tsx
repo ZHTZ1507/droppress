@@ -1,6 +1,7 @@
 import {
   Camera,
   Captions,
+  Copy,
   Cpu,
   Download,
   Film,
@@ -9,6 +10,7 @@ import {
   Play,
   RotateCcw,
   Scissors,
+  Share2,
   Sliders,
   Sparkles,
   Square,
@@ -17,15 +19,22 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { copyTextSafely } from '../lib/appLinks';
 import { calculateTwoPassBitrate } from '../lib/bitrateMath';
 import { formatBytes, formatDuration } from '../lib/format';
 import { fmt, type SupportedLocale, type Translations } from '../lib/i18n';
 import { createSampleVideoFile } from '../lib/sampleFiles';
+import {
+  copyBlobToClipboard,
+  formatSavingsHeadline,
+  generateSavingsCardBlob,
+} from '../lib/shareCard';
 import { formatSavedBanner } from '../lib/smartRouter';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import type { ProcessedOutput, VideoSettings } from '../lib/types';
 import { UX_LOCALES } from '../lib/uxLocales';
+import { triggerDownload } from '../lib/zipExporter';
 import {
   convertVideoToAnimatedGif,
   extractVideoPosterFrame,
@@ -480,6 +489,59 @@ export function VideoShrinkerView({
                         {s.vidPackageBundle}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!output || !file) return;
+                        const { shareText } = formatSavingsHeadline(file.size, output.size);
+                        const mode = await copyBlobToClipboard(
+                          output.blob,
+                          `${output.filename} · ${shareText}`
+                        );
+                        onNotify(
+                          mode === 'failed' ? 'error' : 'success',
+                          mode === 'image'
+                            ? 'Copied GIF to clipboard.'
+                            : mode === 'text'
+                              ? 'Copied summary to clipboard.'
+                              : 'Clipboard access blocked.'
+                        );
+                      }}
+                      title="Copy to Clipboard"
+                      aria-label="Copy output summary or GIF to clipboard"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#0B0D10]/70 px-3 text-[12px] font-medium text-[#EEF0F4] hover:border-white/[0.3] sm:min-h-[38px]"
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Copy</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!output || !file) return;
+                        try {
+                          const card = await generateSavingsCardBlob({
+                            filename: output.filename,
+                            originalBytes: file.size,
+                            outputBytes: output.size,
+                            toolLabel: 'Video Shrinker · 100% Offline',
+                          });
+                          const cardUrl = URL.createObjectURL(card);
+                          triggerDownload(cardUrl, `droppress-savings-${Date.now()}.png`);
+                          window.setTimeout(() => URL.revokeObjectURL(cardUrl), 8000);
+                          const { shareText } = formatSavingsHeadline(file.size, output.size);
+                          await copyTextSafely(shareText);
+                          onNotify('success', 'Saved 1200×630 Share Card & copied stats!');
+                        } catch {
+                          onNotify('error', 'Could not generate Share Savings Card.');
+                        }
+                      }}
+                      title="Share Savings Card"
+                      aria-label="Generate and download Share Savings Card"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#06B6D4]/40 bg-[#06B6D4]/12 px-3 text-[12px] font-medium text-[#67E8F9] hover:bg-[#06B6D4]/22 sm:min-h-[38px]"
+                    >
+                      <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Share Card</span>
+                    </button>
                     <button
                       type="button"
                       onClick={handleDownloadOutput}

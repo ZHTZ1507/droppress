@@ -15,6 +15,7 @@ interface FooterBarProps {
   onOpenPresets?: () => void;
   onOpenProModal: () => void;
   onOpenShortcuts: () => void;
+  onOpenPrivacy: () => void;
   onNotify?: (tone: 'success' | 'info' | 'error', message: string) => void;
 }
 
@@ -24,6 +25,7 @@ export function FooterBar({
   onOpenPresets,
   onOpenProModal,
   onOpenShortcuts,
+  onOpenPrivacy,
   onNotify,
 }: FooterBarProps) {
   const p = POLISH_LOCALES[locale];
@@ -119,6 +121,14 @@ export function FooterBar({
           style={{ color: 'var(--text-secondary)' }}
         >
           {t.navShortcuts}
+        </button>
+        <button
+          type="button"
+          onClick={onOpenPrivacy}
+          className="transition-opacity hover:opacity-100"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          Privacy Policy
         </button>
         <button
           type="button"

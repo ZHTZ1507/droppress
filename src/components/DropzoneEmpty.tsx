@@ -6,9 +6,11 @@ import {
   Grid,
   Image as ImageIcon,
   Palette,
+  Zap,
 } from 'lucide-react';
 import { useRef, type PointerEvent } from 'react';
 import type { SupportedLocale, Translations } from '../lib/i18nTypes';
+import { QUICK_RECIPES, type QuickRecipe } from '../lib/shareCard';
 import { UX_LOCALES } from '../lib/uxLocales';
 import { HeroShowcase } from './HeroShowcase';
 
@@ -22,6 +24,7 @@ interface DropzoneEmptyProps {
   loadingSample?: 'photo' | 'video' | 'pdf' | null;
   onOpenPicker: () => void;
   onQuickStart: (task: QuickStartTask) => void;
+  onRunRecipe?: (id: QuickRecipe['id']) => void;
   onTrySamplePhoto: () => void;
   onTrySampleVideo: () => void;
   onTrySamplePdf: () => void;
@@ -35,6 +38,7 @@ export function DropzoneEmpty({
   loadingSample = null,
   onOpenPicker,
   onQuickStart,
+  onRunRecipe,
   onTrySamplePhoto,
   onTrySampleVideo,
   onTrySamplePdf,
@@ -204,6 +208,55 @@ export function DropzoneEmpty({
               })}
             </div>
           </section>
+
+          {onRunRecipe && (
+            <section aria-labelledby="quick-recipes-heading" className="shrink-0">
+              <div className="mb-2 flex items-center gap-1.5">
+                <Zap className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+                <h2
+                  id="quick-recipes-heading"
+                  className="text-[12px] font-semibold tracking-tight"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Quick Recipes
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {QUICK_RECIPES.map((recipe) => (
+                  <button
+                    key={recipe.id}
+                    type="button"
+                    onClick={() => onRunRecipe(recipe.id)}
+                    className="dp-glass-card touch-manipulation flex min-h-[44px] flex-col items-start justify-center rounded-xl border px-3 py-2 text-left transition-all hover:scale-[1.008] focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span
+                        className="text-[12px] font-semibold leading-tight"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {recipe.title}
+                      </span>
+                      <span
+                        className="shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide"
+                        style={{
+                          backgroundColor: 'var(--accent-soft)',
+                          color: 'var(--accent-text)',
+                        }}
+                      >
+                        {recipe.badge}
+                      </span>
+                    </div>
+                    <span
+                      className="mt-0.5 text-[10.5px] leading-snug"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {recipe.subtitle}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
 
         {/* Right Column: High-Craft Studio Previews & 1-Click Sample Launchers */}
