@@ -1,6 +1,6 @@
 # DropPress
 
-www.droppress.vercel.app
+https://droppress.vercel.app
 
 **Drop. Shrink. Send. 100% offline.**
 
