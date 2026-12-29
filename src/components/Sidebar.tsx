@@ -41,11 +41,13 @@ export function Sidebar({ activeTool, locale, t, onSelectTool }: SidebarProps) {
     { id: 'all-tools', label: u.mobileAll, icon: Grid },
   ];
 
+  // Scrollable mobile bottom bar with >=48px touch targets covering every core studio
   const mobileNavItems: { id: ToolModule; label: string; icon: typeof Home }[] = [
     { id: 'media', label: u.mobileHome, icon: Home },
     { id: 'video', label: u.mobileVideo, icon: Film },
     { id: 'pdf', label: u.mobilePdf, icon: FileText },
     { id: 'photo', label: u.mobileStudio, icon: Layers },
+    { id: 'design', label: t.navDesign.split(' ')[0] || 'Design', icon: PenTool },
     { id: 'all-tools', label: u.mobileAll, icon: Grid },
   ];
 
@@ -109,10 +111,11 @@ export function Sidebar({ activeTool, locale, t, onSelectTool }: SidebarProps) {
         </div>
       </nav>
 
-      {/* Mobile Fixed Bottom Navigation Bar (5 clean 44px+ touch tabs, h-14) */}
+      {/* Mobile Scrollable Fixed Bottom Navigation Bar (48px+ touch targets + iOS safe-area inset) */}
       <nav
         aria-label={`${t.ariaUtilityTools} · ${u.mobileAll}`}
-        className="dp-header fixed inset-x-0 bottom-0 z-30 grid h-14 grid-cols-5 border-t px-1 backdrop-blur-xl lg:hidden"
+        className="dp-header pb-safe fixed inset-x-0 bottom-0 z-30 flex items-center gap-1 overflow-x-auto border-t px-1.5 pt-1 backdrop-blur-xl lg:hidden"
+        style={{ WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}
       >
         {mobileNavItems.map((item) => {
           const Icon = item.icon;
@@ -123,13 +126,15 @@ export function Sidebar({ activeTool, locale, t, onSelectTool }: SidebarProps) {
               type="button"
               onClick={() => onSelectTool(item.id)}
               aria-current={active ? 'page' : undefined}
-              className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[10.5px] font-medium transition-colors"
+              className={`touch-manipulation flex min-h-[48px] min-w-[60px] flex-1 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 text-[10.5px] font-medium transition-colors ${
+                active ? 'dp-accent-soft-row' : ''
+              }`}
               style={{
                 color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
               }}
             >
-              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="max-w-full truncate">{item.label}</span>
+              <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+              <span className="max-w-[72px] truncate whitespace-nowrap">{item.label}</span>
             </button>
           );
         })}

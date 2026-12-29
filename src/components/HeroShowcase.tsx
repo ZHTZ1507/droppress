@@ -8,7 +8,7 @@ import {
   MoveHorizontal,
   Play,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type TouchEvent } from 'react';
 import type { SupportedLocale } from '../lib/i18nTypes';
 import {
   getStudioHeadphonesAssets,
@@ -72,6 +72,21 @@ export function HeroShowcase({
     setIsDragging(false);
   };
 
+  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 0) return;
+    setIsDragging(true);
+    updateSplitFromClientX(e.touches[0].clientX);
+  };
+
+  const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 0) return;
+    updateSplitFromClientX(e.touches[0].clientX);
+  };
+
+  const handleTouchEnd = () => {
+    setIsDragging(false);
+  };
+
   return (
     <aside
       aria-label={v.showcaseHeading}
@@ -93,12 +108,12 @@ export function HeroShowcase({
             </span>
             <div className="min-w-0">
               <h2
-                className="truncate text-[13.5px] font-semibold leading-tight"
+                className="text-[13.5px] font-semibold leading-tight sm:truncate"
                 style={{ color: 'var(--text-primary)' }}
               >
                 {v.showcaseBgTitle}
               </h2>
-              <p className="truncate text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
+              <p className="text-[11.5px] leading-snug sm:truncate" style={{ color: 'var(--text-secondary)' }}>
                 {v.showcaseBgSub}
               </p>
             </div>
@@ -106,7 +121,7 @@ export function HeroShowcase({
           <button
             type="button"
             onClick={onOpenBgTool}
-            className="dp-surface-btn inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-2.5 text-[11.5px] font-medium transition-all"
+            className="dp-surface-btn touch-manipulation inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-lg border px-2.5 text-[11.5px] font-medium transition-all sm:h-8"
           >
             {v.showcaseBgAction}
           </button>
@@ -119,6 +134,10 @@ export function HeroShowcase({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
           role="slider"
           tabIndex={0}
           aria-label={v.showcaseBgTitle}
@@ -250,9 +269,9 @@ export function HeroShowcase({
         </div>
 
         <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <h2
-              className="truncate text-[13.5px] font-semibold leading-tight"
+              className="text-[13.5px] font-semibold leading-tight sm:truncate"
               style={{ color: 'var(--text-primary)' }}
             >
               {v.showcaseVideoTitle}
@@ -261,7 +280,7 @@ export function HeroShowcase({
               {v.showcaseVideoBadge}
             </span>
           </div>
-          <p className="truncate font-mono-num text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
+          <p className="font-mono-num text-[11.5px] leading-snug sm:truncate" style={{ color: 'var(--text-secondary)' }}>
             {v.showcaseVideoSub}
           </p>
           <div
@@ -295,7 +314,7 @@ export function HeroShowcase({
             type="button"
             disabled={loadingSample !== null}
             onClick={onTrySamplePhoto}
-            className="dp-surface-btn inline-flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-[12px] font-medium transition-all disabled:opacity-60"
+            className="dp-surface-btn touch-manipulation inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-[12px] font-medium transition-all disabled:opacity-60"
           >
             <span className="inline-flex min-w-0 items-center gap-2">
               {loadingSample === 'photo' ? (
@@ -303,9 +322,9 @@ export function HeroShowcase({
               ) : (
                 <ImageIcon className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
               )}
-              <span className="whitespace-nowrap">{v.showcaseSamplePhoto}</span>
+              <span className="truncate">{v.showcaseSamplePhoto}</span>
             </span>
-            <span className="font-mono-num shrink-0 text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+            <span className="font-mono-num hidden shrink-0 text-[10.5px] sm:inline" style={{ color: 'var(--text-muted)' }}>
               1600×1200 · EXIF
             </span>
           </button>
@@ -313,7 +332,7 @@ export function HeroShowcase({
             type="button"
             disabled={loadingSample !== null}
             onClick={onTrySampleVideo}
-            className="dp-surface-btn inline-flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-[12px] font-medium transition-all disabled:opacity-60"
+            className="dp-surface-btn touch-manipulation inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-[12px] font-medium transition-all disabled:opacity-60"
           >
             <span className="inline-flex min-w-0 items-center gap-2">
               {loadingSample === 'video' ? (
@@ -321,9 +340,9 @@ export function HeroShowcase({
               ) : (
                 <Film className="h-3.5 w-3.5 shrink-0 text-[#60A5FA]" aria-hidden="true" />
               )}
-              <span className="whitespace-nowrap">{v.showcaseSampleVideo}</span>
+              <span className="truncate">{v.showcaseSampleVideo}</span>
             </span>
-            <span className="font-mono-num shrink-0 text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+            <span className="font-mono-num hidden shrink-0 text-[10.5px] sm:inline" style={{ color: 'var(--text-muted)' }}>
               720p WebM
             </span>
           </button>
@@ -331,7 +350,7 @@ export function HeroShowcase({
             type="button"
             disabled={loadingSample !== null}
             onClick={onTrySamplePdf}
-            className="dp-surface-btn inline-flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-[12px] font-medium transition-all disabled:opacity-60"
+            className="dp-surface-btn touch-manipulation inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-[12px] font-medium transition-all disabled:opacity-60"
           >
             <span className="inline-flex min-w-0 items-center gap-2">
               {loadingSample === 'pdf' ? (
@@ -339,9 +358,9 @@ export function HeroShowcase({
               ) : (
                 <FileText className="h-3.5 w-3.5 shrink-0 text-[#4ADE80]" aria-hidden="true" />
               )}
-              <span className="whitespace-nowrap">{v.showcaseSamplePdf}</span>
+              <span className="truncate">{v.showcaseSamplePdf}</span>
             </span>
-            <span className="font-mono-num shrink-0 text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+            <span className="font-mono-num hidden shrink-0 text-[10.5px] sm:inline" style={{ color: 'var(--text-muted)' }}>
               3-Page PDF
             </span>
           </button>

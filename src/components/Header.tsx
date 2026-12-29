@@ -1,12 +1,16 @@
-import { ChevronDown, FolderLock, Globe, Search } from 'lucide-react';
+import { ChevronDown, Download, FolderLock, Globe, Search, X } from 'lucide-react';
+import { useState } from 'react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   LOCALE_META,
   type LocalePreference,
   type SupportedLocale,
   type Translations,
 } from '../lib/i18n';
+import { POLISH_LOCALES } from '../lib/polishLocales';
 import type { ThemeId } from '../lib/themes';
 import { VAULT_LOCALES } from '../lib/vaultLocales';
+import { DropPressLogo } from './DropPressLogo';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface HeaderProps {
@@ -39,121 +43,194 @@ export function Header({
   onOpenVault,
 }: HeaderProps) {
   const v = VAULT_LOCALES[resolvedLocale];
+  const p = POLISH_LOCALES[resolvedLocale];
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  const showInstallBtn = !isInstalled && (isInstallable || isIOS);
 
   return (
-    <header className="dp-header relative z-30 flex h-12 w-full shrink-0 items-center justify-between gap-2 border-b px-3 backdrop-blur-xl sm:gap-4 sm:px-4">
-      {/* Zone 1: Brand + Active Tool Title */}
-      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-        <button
-          type="button"
-          onClick={onResetToDropzone}
-          className="font-display flex h-9 shrink-0 items-center whitespace-nowrap text-[15.5px] font-bold tracking-tight transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2"
-          style={{ color: 'var(--text-primary)' }}
-        >
-          DropPress
-        </button>
+    <>
+      <header className="dp-header pt-safe relative z-30 flex min-h-12 w-full shrink-0 items-center justify-between gap-1.5 border-b px-2.5 backdrop-blur-xl sm:gap-3 sm:px-4">
+        {/* Zone 1: Luminous Prism Logo + Metallic Wordmark + Active Tool Title */}
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={onResetToDropzone}
+            className="dp-logo-trigger touch-manipulation flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg pr-1 focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            <DropPressLogo size={24} />
+            <span className="dp-wordmark font-display hidden text-[15px] font-bold tracking-tight min-[360px]:inline sm:text-[16px]">
+              DropPress
+            </span>
+          </button>
 
-        <span className="hidden opacity-35 sm:inline" aria-hidden="true">
-          /
-        </span>
-        <span
-          className="hidden max-w-[220px] truncate text-[12.5px] font-medium sm:inline"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          {activeToolTitle}
-        </span>
-      </div>
-
-      {/* Zone 2: Quick Search Bar (Ctrl+K) */}
-      <div className="hidden flex-1 justify-center md:flex">
-        <button
-          type="button"
-          onClick={onOpenCommandPalette}
-          aria-label={t.cmdOpenPalette}
-          className="dp-surface-btn inline-flex h-8 w-full max-w-[300px] items-center justify-between gap-2 rounded-lg border px-2.5 text-[12px] transition-all"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <span className="inline-flex min-w-0 items-center gap-2">
-            <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t.cmdOpenPalette}</span>
+          <span className="hidden opacity-35 sm:inline" aria-hidden="true">
+            /
           </span>
-          <kbd
-            className="font-mono-num shrink-0 rounded border px-1.5 py-0.5 text-[10px]"
-            style={{
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-muted)',
-            }}
+          <span
+            className="hidden max-w-[200px] truncate text-[12.5px] font-medium sm:inline"
+            style={{ color: 'var(--text-secondary)' }}
           >
-            {isMac ? '⌘K' : 'Ctrl+K'}
-          </kbd>
-        </button>
-      </div>
-
-      {/* Zone 3: Theme Switcher + Language Selector + My Vault */}
-      <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
-        <button
-          type="button"
-          onClick={onOpenCommandPalette}
-          aria-label={t.cmdOpenPalette}
-          className="dp-surface-btn inline-flex h-8 w-8 items-center justify-center rounded-lg border md:hidden"
-        >
-          <Search className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-
-        <ThemeSwitcher themeId={themeId} locale={resolvedLocale} onSelectTheme={onSelectTheme} />
-
-        {/* Language switcher dropdown */}
-        <div className="relative flex items-center">
-          <Globe
-            className="pointer-events-none absolute left-2 h-3.5 w-3.5 opacity-65 sm:left-2.5"
-            aria-hidden="true"
-          />
-          <select
-            aria-label={t.ariaLanguage}
-            value={localePref}
-            onChange={(e) => onChangeLocale(e.target.value as LocalePreference)}
-            className="h-8 max-w-[96px] appearance-none truncate rounded-lg border pl-7 pr-6 text-[12px] font-medium transition-colors focus:outline-none sm:max-w-none sm:pr-7"
-            style={{
-              borderColor: 'var(--border-hairline)',
-              backgroundColor: 'var(--bg-elevated)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <option value="auto">
-              {t.langAuto} ({resolvedLocale.toUpperCase()})
-            </option>
-            {(Object.keys(LOCALE_META) as SupportedLocale[]).map((code) => (
-              <option key={code} value={code}>
-                {LOCALE_META[code].nativeLabel}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className="pointer-events-none absolute right-1.5 h-3.5 w-3.5 opacity-65 sm:right-2"
-            aria-hidden="true"
-          />
+            {activeToolTitle}
+          </span>
         </div>
 
-        {/* My Vault (In-App File Explorer) Toggle */}
-        <button
-          type="button"
-          onClick={onOpenVault}
-          className="dp-accent-btn inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-semibold transition-all sm:px-3"
-        >
-          <FolderLock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline">{v.myVault}</span>
-          <span
-            data-testid="vault-count-badge"
-            className="font-mono-num inline-flex min-w-[18px] items-center justify-center rounded px-1 text-[10.5px] font-bold"
-            style={{
-              backgroundColor: 'rgba(0, 0, 0, 0.24)',
-              color: 'inherit',
-            }}
+        {/* Zone 2: Quick Search Bar (Ctrl+K) */}
+        <div className="hidden flex-1 justify-center md:flex">
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            aria-label={t.cmdOpenPalette}
+            className="dp-surface-btn inline-flex h-8 w-full max-w-[280px] items-center justify-between gap-2 rounded-lg border px-2.5 text-[12px] transition-all"
+            style={{ color: 'var(--text-secondary)' }}
           >
-            {vaultCount}
-          </span>
-        </button>
-      </div>
-    </header>
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t.cmdOpenPalette}</span>
+            </span>
+            <kbd
+              className="font-mono-num shrink-0 rounded border px-1.5 py-0.5 text-[10px]"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-muted)',
+              }}
+            >
+              {isMac ? '⌘K' : 'Ctrl+K'}
+            </kbd>
+          </button>
+        </div>
+
+        {/* Zone 3: Install App + Theme Switcher + Language Selector + My Vault */}
+        <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-2">
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            aria-label={t.cmdOpenPalette}
+            className="dp-surface-btn touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-lg border md:hidden"
+          >
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+
+          {showInstallBtn && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isInstallable) {
+                  void install();
+                } else {
+                  setShowIOSGuide(true);
+                }
+              }}
+              aria-label={p.installAppBtn}
+              title={p.installAppBtn}
+              className="dp-surface-btn touch-manipulation inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-[12px] font-medium transition-all sm:h-8 sm:px-2.5"
+              style={{
+                borderColor: 'var(--accent-border)',
+                color: 'var(--accent-text)',
+                backgroundColor: 'var(--accent-soft)',
+              }}
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">{p.installAppBtn}</span>
+            </button>
+          )}
+
+          <ThemeSwitcher themeId={themeId} locale={resolvedLocale} onSelectTheme={onSelectTheme} />
+
+          {/* Language switcher — icon button with native overlay picker on mobile, full select on sm+ */}
+          <div
+            className="dp-surface-btn relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border sm:h-8 sm:w-auto sm:border-0 sm:bg-transparent"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            <Globe
+              className="pointer-events-none h-3.5 w-3.5 opacity-80 sm:absolute sm:left-2.5 sm:opacity-65"
+              aria-hidden="true"
+            />
+            <select
+              aria-label={t.ariaLanguage}
+              value={localePref}
+              onChange={(e) => onChangeLocale(e.target.value as LocalePreference)}
+              className="touch-manipulation absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-lg border opacity-0 focus:outline-none sm:static sm:h-8 sm:w-auto sm:max-w-[165px] sm:pl-7 sm:pr-7 sm:text-[12px] sm:font-medium sm:opacity-100"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                backgroundColor: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <option value="auto">
+                {t.langAuto} ({resolvedLocale.toUpperCase()})
+              </option>
+              {(Object.keys(LOCALE_META) as SupportedLocale[]).map((code) => (
+                <option key={code} value={code}>
+                  {LOCALE_META[code].nativeLabel}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2 hidden h-3.5 w-3.5 opacity-65 sm:block"
+              aria-hidden="true"
+            />
+          </div>
+
+          {/* My Vault (In-App File Explorer) Toggle */}
+          <button
+            type="button"
+            onClick={onOpenVault}
+            aria-label={v.myVault}
+            className="dp-accent-btn touch-manipulation inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12px] font-semibold transition-all sm:h-8 sm:gap-1.5 sm:px-3"
+          >
+            <FolderLock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">{v.myVault}</span>
+            <span
+              data-testid="vault-count-badge"
+              className="font-mono-num inline-flex min-w-[18px] items-center justify-center rounded px-1 text-[10.5px] font-bold"
+              style={{
+                backgroundColor: 'rgba(0, 0, 0, 0.24)',
+                color: 'inherit',
+              }}
+            >
+              {vaultCount}
+            </span>
+          </button>
+        </div>
+      </header>
+
+      {showIOSGuide && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowIOSGuide(false)}
+        >
+          <div
+            className="dp-popover w-full max-w-sm rounded-2xl border p-6 shadow-2xl"
+            style={{ borderColor: 'var(--border-hairline)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-[16px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {t.installTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowIOSGuide(false)}
+                aria-label={t.dismissMessage}
+                className="dp-hover-row touch-manipulation inline-flex h-10 w-10 items-center justify-center rounded-md"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-3 text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              {t.installIosStep1}{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>{t.installIosShare}</strong>{' '}
+              {t.installIosStep2}{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>{t.installIosHome}</strong>{' '}
+              {t.installIosStep3}
+            </p>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

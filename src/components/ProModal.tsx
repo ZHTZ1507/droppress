@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   ArrowRight,
+  Bug,
   Check,
   ChevronDown,
   Crown,
@@ -9,41 +10,59 @@ import {
   FolderArchive,
   Gauge,
   KeyRound,
+  Share2,
   ShieldCheck,
   Sparkles,
-  Star,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Translations } from '../lib/i18n';
+import {
+  DROPPRESS_ISSUES_URL,
+  DROPPRESS_SHARE_URL,
+  copyTextSafely,
+} from '../lib/appLinks';
+import type { SupportedLocale, Translations } from '../lib/i18n';
 import { activateLicenseKey, MAX_DEVICES_PER_LICENSE } from '../lib/license';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
+import { POLISH_LOCALES } from '../lib/polishLocales';
 import type { VerifiedLicense } from '../lib/types';
 
 // Paste your Gumroad or Lemon Squeezy checkout links below.
 export const LIFETIME_CHECKOUT_URL = 'https://your-store.lemonsqueezy.com/checkout/droppress-lifetime';
 export const MONTHLY_CHECKOUT_URL = 'https://your-store.lemonsqueezy.com/checkout/droppress-monthly';
-// Paste your GitHub repo or feedback form link below.
-export const BETA_FEEDBACK_URL = 'https://github.com';
+export const BETA_FEEDBACK_URL = DROPPRESS_ISSUES_URL;
 
 type PlanId = 'lifetime' | 'monthly';
 
 interface ProModalProps {
   isOpen: boolean;
   license: VerifiedLicense | null;
+  locale: SupportedLocale;
   t: Translations;
   onClose: () => void;
   onActivate: (license: VerifiedLicense) => void;
   onDeactivate: () => void;
+  onNotify?: (tone: 'success' | 'info' | 'error', message: string) => void;
 }
 
-export function ProModal({ isOpen, license, t, onClose, onActivate, onDeactivate }: ProModalProps) {
+export function ProModal({
+  isOpen,
+  license,
+  locale,
+  t,
+  onClose,
+  onActivate,
+  onDeactivate,
+  onNotify,
+}: ProModalProps) {
+  const p = POLISH_LOCALES[locale];
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('lifetime');
   const [showKeyForm, setShowKeyForm] = useState(false);
   const [keyInput, setKeyInput] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justActivated, setJustActivated] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
   const keyFormRef = useRef<HTMLFormElement | null>(null);
 
   // Reset the expandable key panel when closing so returning visitors see the clean paywall first.
@@ -263,21 +282,42 @@ export function ProModal({ isOpen, license, t, onClose, onActivate, onDeactivate
                 </ul>
               </div>
 
-              {/* Feedback / GitHub Star Link */}
+              {/* Feedback / Issues & Share Link */}
               <div className="space-y-2.5 pt-0.5">
-                <a
-                  href={BETA_FEEDBACK_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/[0.14] bg-white/[0.06] px-5 text-[13.5px] font-semibold text-[#F5F7FA] transition-all hover:border-white/[0.25] hover:bg-white/[0.1] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4ADE80]"
-                >
-                  <Star className="h-4 w-4 text-[#FBBF24]" aria-hidden="true" />
-                  <span>{t.betaFeedbackBtn}</span>
-                  <ExternalLink
-                    className="h-3.5 w-3.5 text-[#8C96A6] transition-transform group-hover:translate-x-0.5"
-                    aria-hidden="true"
-                  />
-                </a>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextSafely(DROPPRESS_SHARE_URL);
+                      if (ok) {
+                        setCopiedShare(true);
+                        onNotify?.('success', p.shareLinkToast);
+                        window.setTimeout(() => setCopiedShare(false), 2200);
+                      }
+                    }}
+                    className="dp-accent-btn flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-[13px] font-semibold transition-all active:scale-[0.99]"
+                  >
+                    {copiedShare ? (
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Share2 className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    <span>{copiedShare ? p.shareLinkCopied : p.shareLinkBtn}</span>
+                  </button>
+                  <a
+                    href={BETA_FEEDBACK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex h-10 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.14] bg-white/[0.06] px-3.5 text-[12.5px] font-semibold text-[#F5F7FA] transition-all hover:border-white/[0.25] hover:bg-white/[0.1] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4ADE80]"
+                  >
+                    <Bug className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]" aria-hidden="true" />
+                    <span>{p.reportBugBtn}</span>
+                    <ExternalLink
+                      className="h-3 w-3 shrink-0 text-[#8C96A6] transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </a>
+                </div>
                 <p className="text-center text-[11px] font-medium tracking-[0.01em] text-[#7D8798]">
                   {t.betaTrustLine}
                 </p>

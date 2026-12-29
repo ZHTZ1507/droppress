@@ -1,5 +1,5 @@
 import { Columns2, Download, Search, X } from 'lucide-react';
-import { useState, type PointerEvent } from 'react';
+import { useState, type PointerEvent, type TouchEvent } from 'react';
 import { computeSavings, formatBytes } from '../lib/format';
 import type { Translations } from '../lib/i18n';
 import type { DropItem } from '../lib/types';
@@ -24,12 +24,25 @@ export function CompareModal({ item, t, onClose, onDownload }: CompareModalProps
   if (!item || !item.output) return null;
   const savings = computeSavings(item.file.size, item.output.size);
 
-  const updateLoupe = (e: PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+  const updateCoords = (el: HTMLDivElement, clientX: number, clientY: number) => {
+    const rect = el.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-    const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
-    setLoupe({ x, y, visible: true });
+    const x = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+    if (mode === 'split') {
+      setSplit(Math.round(x * 10) / 10);
+    } else {
+      setLoupe({ x, y, visible: true });
+    }
+  };
+
+  const updateLoupe = (e: PointerEvent<HTMLDivElement>) => {
+    updateCoords(e.currentTarget, e.clientX, e.clientY);
+  };
+
+  const handleTouch = (e: TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 0) return;
+    updateCoords(e.currentTarget, e.touches[0].clientX, e.touches[0].clientY);
   };
 
   return (
@@ -115,13 +128,17 @@ export function CompareModal({ item, t, onClose, onDownload }: CompareModalProps
 
         <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-hidden bg-[#080A0D] p-4 sm:p-6">
           <div
-            onPointerMove={mode === 'loupe' ? updateLoupe : undefined}
+            onPointerMove={mode === 'loupe' ? updateLoupe : (e) => e.buttons === 1 && updateLoupe(e)}
+            onPointerDown={mode === 'split' ? updateLoupe : undefined}
             onPointerEnter={mode === 'loupe' ? updateLoupe : undefined}
             onPointerLeave={
               mode === 'loupe' ? () => setLoupe((l) => ({ ...l, visible: false })) : undefined
             }
-            className={`relative flex max-h-[60vh] w-full max-w-3xl items-center justify-center overflow-hidden rounded-xl border border-white/[0.1] bg-[#101318] ${
-              mode === 'loupe' ? 'cursor-crosshair' : ''
+            onTouchStart={handleTouch}
+            onTouchMove={handleTouch}
+            onTouchEnd={mode === 'loupe' ? () => setLoupe((l) => ({ ...l, visible: false })) : undefined}
+            className={`relative flex max-h-[60vh] w-full max-w-3xl touch-none select-none items-center justify-center overflow-hidden rounded-xl border border-white/[0.1] bg-[#101318] ${
+              mode === 'loupe' ? 'cursor-crosshair' : 'cursor-ew-resize'
             }`}
           >
             {/* Processed output underneath */}

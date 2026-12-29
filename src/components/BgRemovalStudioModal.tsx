@@ -13,7 +13,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type TouchEvent } from 'react';
 import { applyBrushStroke } from '../lib/alphaMatte';
 import {
   checkAiModelCached,
@@ -226,34 +226,54 @@ export function BgRemovalStudioModal({
     }
   };
 
-  const paintAtPointer = (e: PointerEvent<HTMLCanvasElement>) => {
+  const paintAtClientCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     const alpha = workingAlphaRef.current;
     if (!canvas || !alpha || !session || brushTool === 'view') return;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const x = ((e.clientX - rect.left) / rect.width) * session.width;
-    const y = ((e.clientY - rect.top) / rect.height) * session.height;
+    const x = ((clientX - rect.left) / rect.width) * session.width;
+    const y = ((clientY - rect.top) / rect.height) * session.height;
     const scaledRadius = Math.max(2, (brushSize / rect.width) * session.width);
     applyBrushStroke(alpha, session.width, session.height, x, y, scaledRadius, brushTool, brushHardness);
     setAlphaVersion((v) => v + 1);
   };
 
-  const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (brushTool === 'view' || !workingAlphaRef.current || !session) return;
-    // Save snapshot for Undo (keep up to 12 strokes)
+  const beginUndoStroke = () => {
+    if (!workingAlphaRef.current) return;
     const stack = undoStackRef.current;
     stack.push(new Uint8ClampedArray(workingAlphaRef.current));
     if (stack.length > 12) stack.shift();
     setUndoDepth(stack.length);
+  };
+
+  const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (brushTool === 'view' || !workingAlphaRef.current || !session) return;
+    beginUndoStroke();
     paintingRef.current = true;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    paintAtPointer(e);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore on older mobile browsers
+    }
+    paintAtClientCoords(e.clientX, e.clientY);
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
     if (!paintingRef.current) return;
-    paintAtPointer(e);
+    paintAtClientCoords(e.clientX, e.clientY);
+  };
+
+  const handleTouchStart = (e: TouchEvent<HTMLCanvasElement>) => {
+    if (brushTool === 'view' || !workingAlphaRef.current || !session || e.touches.length === 0) return;
+    beginUndoStroke();
+    paintingRef.current = true;
+    paintAtClientCoords(e.touches[0].clientX, e.touches[0].clientY);
+  };
+
+  const handleTouchMove = (e: TouchEvent<HTMLCanvasElement>) => {
+    if (!paintingRef.current || e.touches.length === 0) return;
+    paintAtClientCoords(e.touches[0].clientX, e.touches[0].clientY);
   };
 
   const handlePointerUp = () => {
@@ -413,6 +433,10 @@ export function BgRemovalStudioModal({
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
+                  onTouchStart={handleTouchStart}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={handlePointerUp}
+                  onTouchCancel={handlePointerUp}
                   style={{
                     transform: `scale(${zoomPct / 100})`,
                     transformOrigin: 'center center',

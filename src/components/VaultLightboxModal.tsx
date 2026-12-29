@@ -8,7 +8,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type TouchEvent } from 'react';
 import { formatBytes } from '../lib/format';
 import { fmt, type SupportedLocale } from '../lib/i18n';
 import { VAULT_LOCALES } from '../lib/vaultLocales';
@@ -217,7 +217,30 @@ export function VaultLightboxModal({
           {entry.kind === 'image' && splitMode && canCompareImages ? (
             <div className="flex w-full max-w-3xl flex-col items-center gap-3">
               <div
-                className="dp-checkerboard relative flex h-[56vh] w-full items-center justify-center overflow-hidden rounded-xl border"
+                onTouchStart={(e: TouchEvent<HTMLDivElement>) => {
+                  if (e.touches.length === 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (!rect.width) return;
+                  setSplitPct(Math.max(2, Math.min(98, ((e.touches[0].clientX - rect.left) / rect.width) * 100)));
+                }}
+                onTouchMove={(e: TouchEvent<HTMLDivElement>) => {
+                  if (e.touches.length === 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (!rect.width) return;
+                  setSplitPct(Math.max(2, Math.min(98, ((e.touches[0].clientX - rect.left) / rect.width) * 100)));
+                }}
+                onPointerDown={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (!rect.width) return;
+                  setSplitPct(Math.max(2, Math.min(98, ((e.clientX - rect.left) / rect.width) * 100)));
+                }}
+                onPointerMove={(e) => {
+                  if (e.buttons !== 1) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (!rect.width) return;
+                  setSplitPct(Math.max(2, Math.min(98, ((e.clientX - rect.left) / rect.width) * 100)));
+                }}
+                className="dp-checkerboard relative flex h-[56vh] w-full cursor-ew-resize touch-none select-none items-center justify-center overflow-hidden rounded-xl border"
                 style={{ borderColor: 'var(--border-hairline)' }}
               >
                 <img

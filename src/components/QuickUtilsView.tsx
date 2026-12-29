@@ -292,7 +292,7 @@ export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNoti
                 <input
                   ref={logoInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/*,.png,.jpg,.jpeg,.webp,.heic"
                   className="sr-only"
                   onChange={(e) => {
                     const f = e.target.files?.[0];

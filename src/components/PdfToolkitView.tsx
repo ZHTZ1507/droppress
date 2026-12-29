@@ -510,7 +510,7 @@ export function PdfToolkitView({
         <input
           ref={stampInputRef}
           type="file"
-          accept="image/png,image/jpeg"
+          accept="image/*,.png,.jpg,.jpeg,.webp,.heic"
           className="sr-only"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -525,7 +525,7 @@ export function PdfToolkitView({
           ref={imagesInputRef}
           type="file"
           multiple
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/*,.png,.jpg,.jpeg,.webp,.heic"
           className="sr-only"
           onChange={(e) => {
             if (e.target.files?.length) {

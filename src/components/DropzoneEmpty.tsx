@@ -67,7 +67,7 @@ export function DropzoneEmpty({
   ];
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 pb-20 sm:px-6 lg:py-5 lg:pb-5">
+    <main className="pb-mobile-nav-safe relative z-10 flex min-h-0 flex-1 flex-col px-3.5 py-4 sm:px-6 lg:overflow-y-auto lg:py-5">
       <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[1.22fr_0.78fr] lg:items-start">
         {/* Left Column: Welcome Dropzone + Top 6 Quick-Start Grid */}
         <div className="flex min-w-0 flex-col gap-4">
@@ -117,10 +117,7 @@ export function DropzoneEmpty({
               <FileUp className="h-5 w-5 shrink-0" aria-hidden="true" />
             </div>
 
-            <h1
-              className="font-display relative max-w-xl text-balance text-2xl font-semibold leading-[1.2] tracking-tight lg:text-3xl"
-              style={{ color: 'var(--text-primary)' }}
-            >
+            <h1 className="dp-gradient-hero font-display relative max-w-xl text-balance text-2xl font-bold leading-[1.18] tracking-tight lg:text-3xl">
               {isDragActive ? u.homeHeroActive : u.homeHeroTitle}
             </h1>
 
@@ -135,7 +132,7 @@ export function DropzoneEmpty({
               <button
                 type="button"
                 onClick={onOpenPicker}
-                className="dp-accent-btn inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl px-5 text-[13.5px] font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2"
+                className="dp-accent-btn touch-manipulation inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl px-5 text-[13.5px] font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2"
               >
                 <FileUp className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{u.homeDropAction}</span>
@@ -143,7 +140,7 @@ export function DropzoneEmpty({
             </div>
 
             <p
-              className="relative mt-3.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px] leading-normal"
+              className="relative mt-3.5 flex flex-col flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px] leading-normal sm:flex-row"
               style={{ color: 'var(--text-muted)' }}
             >
               <span>
@@ -152,9 +149,9 @@ export function DropzoneEmpty({
                 </kbd>{' '}
                 {t.pasteHint}
               </span>
-              <span aria-hidden="true">·</span>
+              <span className="hidden sm:inline" aria-hidden="true">·</span>
               <span>{u.homeOrPickTask}</span>
-              <span aria-hidden="true">·</span>
+              <span className="hidden sm:inline" aria-hidden="true">·</span>
               <span>{t.privacyLine}</span>
             </p>
           </div>
@@ -176,7 +173,7 @@ export function DropzoneEmpty({
                     key={card.id}
                     type="button"
                     onClick={() => onQuickStart(card.id)}
-                    className="dp-glass-card group flex min-h-[72px] items-start gap-3.5 rounded-xl border p-3.5 text-left backdrop-blur-xl hover:scale-[1.008] focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="dp-glass-card touch-manipulation group flex min-h-[72px] items-start gap-3.5 rounded-xl border p-3.5 text-left backdrop-blur-xl hover:scale-[1.008] focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     <div
                       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 group-hover:scale-105"

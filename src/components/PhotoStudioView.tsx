@@ -268,16 +268,14 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
     };
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const pt = toCanvasCoords(e.clientX, e.clientY);
+  const startAtCoords = (clientX: number, clientY: number) => {
+    const pt = toCanvasCoords(clientX, clientY);
     if (brushMode) {
-      e.currentTarget.setPointerCapture(e.pointerId);
       setStrokes((prev) => [...prev, { points: [pt], color: brushColor, size: brushSize }]);
       dragStateRef.current = { mode: 'draw', startX: pt.x, startY: pt.y, origX: 0, origY: 0 };
-      return;
+      return true;
     }
 
-    // Hit test top-most visible layer
     const hit = [...layers].reverse().find((lyr) => {
       if (!lyr.visible) return false;
       if (lyr.kind === 'image') {
@@ -290,7 +288,6 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
 
     if (hit) {
       setSelectedLayerId(hit.id);
-      e.currentTarget.setPointerCapture(e.pointerId);
       dragStateRef.current = {
         mode: 'move',
         layerId: hit.id,
@@ -299,13 +296,15 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
         origX: hit.x,
         origY: hit.y,
       };
+      return true;
     }
+    return false;
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const moveAtCoords = (clientX: number, clientY: number) => {
     const st = dragStateRef.current;
     if (!st) return;
-    const pt = toCanvasCoords(e.clientX, e.clientY);
+    const pt = toCanvasCoords(clientX, clientY);
     if (st.mode === 'draw') {
       setStrokes((prev) => {
         if (prev.length === 0) return prev;
@@ -329,8 +328,32 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
     }
   };
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (startAtCoords(e.clientX, e.clientY)) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if unsupported on older touch webviews
+      }
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    moveAtCoords(e.clientX, e.clientY);
+  };
+
   const handlePointerUp = () => {
     dragStateRef.current = null;
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length === 0) return;
+    startAtCoords(e.touches[0].clientX, e.touches[0].clientY);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length === 0) return;
+    moveAtCoords(e.touches[0].clientX, e.touches[0].clientY);
   };
 
   const handleAddImageLayer = (file: File) => {
@@ -637,8 +660,13 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
+                  onTouchStart={handleTouchStart}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={handlePointerUp}
+                  onTouchCancel={handlePointerUp}
                   style={{ maxHeight: '460px', width: '100%', objectFit: 'contain' }}
-                  className={`rounded-lg ${brushMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                  className={`touch-none select-none rounded-lg ${brushMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
                 />
               </div>
 

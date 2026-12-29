@@ -1,4 +1,15 @@
-import { AlertCircle, CheckCircle2, Copy, ExternalLink, Info, Link2, Loader2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Info,
+  Link2,
+  Loader2,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import {
   Suspense,
   lazy,
@@ -59,8 +70,11 @@ import {
   createSamplePhotoFile,
   createSampleVideoFile,
 } from './lib/sampleFiles';
+import { detectLargeFiles, isShortcutsCheatSheetKey, type LargeFileReport } from './lib/fileGuardrails';
+import { POLISH_LOCALES } from './lib/polishLocales';
 import { routeDroppedFiles } from './lib/smartRouter';
 import { STUDIO_TRANSLATIONS } from './lib/studioI18n';
+import { activateWaitingServiceWorker, registerAppServiceWorker } from './lib/swRegister';
 import { UX_LOCALES } from './lib/uxLocales';
 import {
   applyTheme,
@@ -168,6 +182,7 @@ export default function App() {
   const t = TRANSLATIONS[resolvedLocale];
   const s = STUDIO_TRANSLATIONS[resolvedLocale];
   const u = UX_LOCALES[resolvedLocale];
+  const p = POLISH_LOCALES[resolvedLocale];
 
   const [items, setItems] = useState<DropItem[]>([]);
   const [mediaQuickMode, setMediaQuickMode] = useState<'bg' | 'photos' | null>(null);
@@ -202,6 +217,8 @@ export default function App() {
   const [compareItem, setCompareItem] = useState<DropItem | null>(null);
   const [cutoutStudioItem, setCutoutStudioItem] = useState<DropItem | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [swUpdateReg, setSwUpdateReg] = useState<ServiceWorkerRegistration | null>(null);
+  const [largeFileWarning, setLargeFileWarning] = useState<LargeFileReport | null>(null);
   const [vaultEntries, setVaultEntries] = useState<VaultRecord[]>([]);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [loadingSample, setLoadingSample] = useState<'photo' | 'video' | 'pdf' | null>(null);
@@ -295,6 +312,44 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  // Register auto-updating PWA Service Worker and listen for deployed updates
+  useEffect(() => {
+    return registerAppServiceWorker({
+      onUpdateAvailable: (registration) => {
+        setSwUpdateReg(registration);
+      },
+    });
+  }, []);
+
+  // Global cursor-tracking ambient spotlight (fine-pointer desktop devices only)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia('(pointer: fine)').matches) {
+      return;
+    }
+    let rafId = 0;
+    let nextX = Math.round(window.innerWidth * 0.5);
+    let nextY = Math.round(window.innerHeight * 0.35);
+
+    const flush = () => {
+      rafId = 0;
+      document.documentElement.style.setProperty('--mouse-x', `${nextX}px`);
+      document.documentElement.style.setProperty('--mouse-y', `${nextY}px`);
+    };
+
+    const onMove = (e: MouseEvent) => {
+      nextX = Math.round(e.clientX);
+      nextY = Math.round(e.clientY);
+      if (!rafId) rafId = window.requestAnimationFrame(flush);
+    };
+
+    flush();
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
   const handleSaveToVault = useCallback(
     async (input: SaveVaultFileInput): Promise<VaultRecord | undefined> => {
       if (input.role === 'original') {
@@ -347,6 +402,12 @@ export default function App() {
       if (list.length === 0) return;
 
       setMediaQuickMode(null);
+
+      // Memory guardrail: warn non-blockingly when dropped files exceed 250 MB
+      const largeReport = detectLargeFiles(list);
+      if (largeReport.count > 0) {
+        setLargeFileWarning(largeReport);
+      }
 
       // Smart Auto-Router: detect file type and immediately jump to matching studio tool
       const decision = routeDroppedFiles(list);
@@ -1027,7 +1088,10 @@ export default function App() {
           activeEl.isContentEditable);
       if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
 
-      if (e.key.toLowerCase() === 'o') {
+      if (isShortcutsCheatSheetKey({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, isTyping: Boolean(isTyping) })) {
+        e.preventDefault();
+        setShortcutsModalOpen((prev) => !prev);
+      } else if (e.key.toLowerCase() === 'o') {
         e.preventDefault();
         handleOpenPicker();
       } else if (e.key.toLowerCase() === 'p') {
@@ -1121,13 +1185,14 @@ export default function App() {
   );
 
   return (
-    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-transparent text-[#EEF0F4]">
+    <div className="relative flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden bg-transparent text-[#EEF0F4] lg:h-dvh lg:w-screen lg:overflow-hidden">
+      <div aria-hidden="true" className="dp-cursor-ambient" />
       <input
         id="droppress-file-input"
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/*,video/*,audio/*,application/pdf,application/json,text/*,.avif,.webp,.heic,.mov,.mkv,.webm,.csv,.md"
+        accept="image/*,video/*,audio/*,application/pdf,.pdf,application/json,.json,text/*,.avif,.webp,.heic,.heif,.mov,.mp4,.m4v,.mkv,.webm,.csv,.md,.txt"
         onChange={(e) => {
           if (e.target.files?.length) addFiles(e.target.files);
           e.target.value = '';
@@ -1153,6 +1218,41 @@ export default function App() {
         onOpenCommandPalette={() => setCommandOpen(true)}
         onOpenVault={() => setVaultOpen((v) => !v)}
       />
+
+      {largeFileWarning && largeFileWarning.maxFile && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-500/35 bg-amber-500/12 px-4 py-2 text-[12px]"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
+            <span className="truncate font-semibold" style={{ color: 'var(--text-primary)' }}>
+              {p.largeFileTitle}:
+            </span>
+            <span className="truncate" style={{ color: 'var(--text-secondary)' }}>
+              {largeFileWarning.count === 1
+                ? fmt(p.largeFileBodySingle, {
+                    name: largeFileWarning.maxFile.name,
+                    size: formatBytes(largeFileWarning.maxFile.size),
+                  })
+                : fmt(p.largeFileBodyMulti, {
+                    n: largeFileWarning.count,
+                    name: largeFileWarning.maxFile.name,
+                    size: formatBytes(largeFileWarning.maxFile.size),
+                  })}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLargeFileWarning(null)}
+            aria-label={p.largeFileDismiss}
+            className="dp-hover-row inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {resolvedShortLink && (
         <div
@@ -1216,7 +1316,7 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-visible lg:flex-row lg:overflow-hidden">
         <Sidebar
           activeTool={activeTool}
           locale={resolvedLocale}
@@ -1227,7 +1327,7 @@ export default function App() {
           }}
         />
 
-        <div key={activeTool} className="dp-view-enter flex min-h-0 flex-1 overflow-hidden">
+        <div key={activeTool} className="dp-view-enter flex min-h-0 flex-1 overflow-visible lg:overflow-hidden">
           {activeTool === 'media' &&
             (items.length === 0 ? (
               mediaQuickMode ? (
@@ -1492,10 +1592,12 @@ export default function App() {
       )}
 
       <FooterBar
+        locale={resolvedLocale}
         t={t}
         onOpenPresets={() => setPresetsModalOpen(true)}
         onOpenProModal={() => setProModalOpen(true)}
         onOpenShortcuts={() => setShortcutsModalOpen(true)}
+        onNotify={showToast}
       />
 
       <VaultDrawer
@@ -1512,10 +1614,12 @@ export default function App() {
       <ProModal
         isOpen={proModalOpen}
         license={license}
+        locale={resolvedLocale}
         t={t}
         onClose={() => setProModalOpen(false)}
         onActivate={handleActivateLicense}
         onDeactivate={handleDeactivateLicense}
+        onNotify={showToast}
       />
 
       <CompareModal
@@ -1570,6 +1674,7 @@ export default function App() {
       <ShortcutsModal
         isOpen={shortcutsModalOpen}
         isMac={isMac}
+        locale={resolvedLocale}
         t={t}
         onClose={() => setShortcutsModalOpen(false)}
       />
@@ -1634,6 +1739,36 @@ export default function App() {
             onClick={() => setToast(null)}
             aria-label={t.dismissMessage}
             className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded text-[#7D8798] hover:text-[#EEF0F4]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {swUpdateReg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-16 right-4 z-50 flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-[12.5px] shadow-2xl backdrop-blur-xl lg:bottom-12"
+          style={{
+            borderColor: 'var(--accent-border)',
+            backgroundColor: 'var(--bg-elevated)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <RefreshCw className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+          <span className="font-medium">{p.updateAvailable}</span>
+          <button
+            type="button"
+            onClick={() => activateWaitingServiceWorker(swUpdateReg)}
+            className="dp-accent-btn inline-flex h-7 items-center rounded-lg px-3 text-[12px] font-semibold"
+          >
+            {p.updateRefresh}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSwUpdateReg(null)}
+            aria-label={t.dismissMessage}
+            className="dp-hover-row inline-flex h-6 w-6 items-center justify-center rounded"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>

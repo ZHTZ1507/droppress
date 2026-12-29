@@ -348,7 +348,7 @@ export function VideoShrinkerView({
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*,image/gif"
+        accept="video/*,image/gif,.mp4,.mov,.m4v,.webm,.mkv,.gif"
         className="sr-only"
         onChange={(e) => {
           const picked = e.target.files?.[0];
