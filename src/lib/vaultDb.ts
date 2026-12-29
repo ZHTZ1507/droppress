@@ -98,7 +98,7 @@ export async function saveVaultFile(input: SaveVaultFileInput): Promise<VaultRec
     role: input.role,
     kind: classifyVaultKind(mimeType, safeName),
     toolUsed: input.toolUsed,
-    pairedOriginalId: input.pairedOriginalId ?? input.pairedId,
+    pairedOriginalId: input.pairedId ?? input.pairedOriginalId,
     createdAt: now,
     updatedAt: now,
     width: input.width,

@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { AllToolsView } from './components/AllToolsView';
+import { BgRemovalStudioModal } from './components/BgRemovalStudioModal';
 import { CommandPalette } from './components/CommandPalette';
 import { CompareModal } from './components/CompareModal';
 import { DropzoneEmpty, type QuickStartTask } from './components/DropzoneEmpty';
@@ -84,7 +85,6 @@ import {
   saveVaultFile,
   type SaveVaultFileInput,
 } from './lib/vaultDb';
-import { VAULT_LOCALES } from './lib/vaultLocales';
 import type { VaultRecord } from './lib/vaultModel';
 import { extractVideoPosterFrame, probeVideoMetadata, shrinkVideoFile } from './lib/videoProcessor';
 import { exportBatchAsZip, triggerDownload } from './lib/zipExporter';
@@ -200,9 +200,11 @@ export default function App() {
   const [presetsModalOpen, setPresetsModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [compareItem, setCompareItem] = useState<DropItem | null>(null);
+  const [cutoutStudioItem, setCutoutStudioItem] = useState<DropItem | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [vaultEntries, setVaultEntries] = useState<VaultRecord[]>([]);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [loadingSample, setLoadingSample] = useState<'photo' | 'video' | 'pdf' | null>(null);
   const [resolvedShortLink, setResolvedShortLink] = useState<{
     id: string;
     url: string;
@@ -496,26 +498,33 @@ export default function App() {
   }, []);
 
   const handleTrySamplePhoto = useCallback(async () => {
+    setLoadingSample('photo');
     try {
       const sample = await createSamplePhotoFile();
       addFiles([sample]);
-      showToast('success', s.toastSamplePhotoOk);
+      showToast('success', `${sample.name} (${formatBytes(sample.size)})`);
     } catch {
       showToast('error', s.toastSamplePhotoErr);
+    } finally {
+      setLoadingSample(null);
     }
-  }, [addFiles, s.toastSamplePhotoErr, s.toastSamplePhotoOk, showToast]);
+  }, [addFiles, s.toastSamplePhotoErr, showToast]);
 
   const handleTrySamplePdf = useCallback(async () => {
+    setLoadingSample('pdf');
     try {
       const sample = await createSamplePdfFile();
       addFiles([sample]);
       showToast('success', s.toastSamplePdfOk);
     } catch {
       showToast('error', s.toastSamplePdfErr);
+    } finally {
+      setLoadingSample(null);
     }
   }, [addFiles, s.toastSamplePdfErr, s.toastSamplePdfOk, showToast]);
 
   const handleTrySampleVideo = useCallback(async () => {
+    setLoadingSample('video');
     try {
       const sample = await createSampleVideoFile();
       setVideoSeed({ file: sample, token: Date.now() });
@@ -523,6 +532,8 @@ export default function App() {
       showToast('success', `${sample.name} (${formatBytes(sample.size)})`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : t.toastProcessingFailed);
+    } finally {
+      setLoadingSample(null);
     }
   }, [showToast, t.toastProcessingFailed]);
 
@@ -847,7 +858,8 @@ export default function App() {
                 stripMetadata: isPro ? imageSettings.stripMetadata : false,
                 targetSizeMb: isPro ? imageSettings.targetSizeMb : null,
               },
-              onProgress
+              onProgress,
+              successCount
             );
           } else if (item.kind === 'pdf') {
             result = await optimizeSinglePdf(
@@ -1085,7 +1097,7 @@ export default function App() {
 
   const activeToolTitle = useMemo(() => {
     const titles: Record<ToolModule, string> = {
-      media: items.length === 0 && !mediaQuickMode ? u.cardPhotosTitle : t.navMedia,
+      media: t.navMedia,
       'all-tools': u.allToolsTitle,
       video: t.navVideo,
       pdf: t.navPdf,
@@ -1100,7 +1112,7 @@ export default function App() {
       utils: t.navUtils,
     };
     return titles[activeTool] ?? 'DropPress';
-  }, [activeTool, items.length, mediaQuickMode, resolvedLocale, t, u.allToolsTitle]);
+  }, [activeTool, t, u.allToolsTitle]);
 
   const lazyFallback = (
     <div className="flex flex-1 items-center justify-center bg-transparent text-[#8B95A7]">
@@ -1268,6 +1280,7 @@ export default function App() {
                   isMac={isMac}
                   locale={resolvedLocale}
                   t={t}
+                  loadingSample={loadingSample}
                   onOpenPicker={handleOpenPicker}
                   onQuickStart={handleQuickStart}
                   onTrySamplePhoto={() => void handleTrySamplePhoto()}
@@ -1325,6 +1338,7 @@ export default function App() {
                   onExtractPoster={handleExtractPoster}
                   onEraseSolidBg={handleEraseSolidBg}
                   onRemoveAiBg={handleRemoveAiBg}
+                  onOpenCutoutStudio={(item) => setCutoutStudioItem(item)}
                   bgAiProgress={bgAiProgress}
                   onOpenSavePreset={() => setPresetsModalOpen(true)}
                   onOpenProModal={() => setProModalOpen(true)}
@@ -1509,6 +1523,33 @@ export default function App() {
         t={t}
         onClose={() => setCompareItem(null)}
         onDownload={handleDownloadItem}
+      />
+
+      <BgRemovalStudioModal
+        file={cutoutStudioItem?.file ?? null}
+        locale={resolvedLocale}
+        onClose={() => setCutoutStudioItem(null)}
+        onApplyOutput={(output) => {
+          const target = cutoutStudioItem;
+          if (!target) return;
+          setItems((prev) =>
+            prev.map((row) => {
+              if (row.id !== target.id) return row;
+              if (row.output?.url) URL.revokeObjectURL(row.output.url);
+              return { ...row, status: 'done', progress: 100, output, error: undefined };
+            })
+          );
+          void handleSaveToVault({
+            file: output.blob,
+            name: output.filename,
+            role: 'enhanced',
+            toolUsed: u.cardBgTitle,
+            originalSize: target.file.size,
+            pairedId: itemVaultIdRef.current.get(target.id),
+          });
+          showToast('success', `${output.filename} (${formatBytes(output.size)})`);
+        }}
+        onNotify={showToast}
       />
 
       <PresetsModal

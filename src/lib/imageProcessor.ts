@@ -1,6 +1,8 @@
 import { getExtensionForMime, swapExtension } from './format';
 import { convertImageFileToIco } from './icoEncoder';
-import type { ImageOutputFormat, ImageSettings, ProcessedOutput } from './types';
+import { applyUnsharpMask, formatAutoRenameTemplate, resampleLanczos3 } from './imageUpscaler';
+import type { ImageOutputFormat, ImageSettings, ProcessedOutput, WatermarkCornerPos } from './types';
+import { runWorkerImageEncode } from './workerClient';
 
 let cachedAvifSupport: boolean | null = null;
 
@@ -81,15 +83,59 @@ async function decodeImage(file: File): Promise<{
   }
 }
 
+function drawWatermark(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  text: string,
+  opacity: number,
+  corner: WatermarkCornerPos
+): void {
+  const clean = text.trim();
+  if (!clean) return;
+  const fontSize = Math.max(14, Math.round(Math.min(width, height) * 0.042));
+  const pad = Math.max(16, Math.round(Math.min(width, height) * 0.032));
+  ctx.save();
+  ctx.globalAlpha = Math.max(0.08, Math.min(1, opacity));
+  ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = Math.max(4, Math.round(fontSize * 0.25));
+  ctx.fillStyle = '#FFFFFF';
+
+  if (corner === 'center') {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate(-0.28);
+    ctx.fillText(clean, 0, 0, width * 0.85);
+  } else {
+    const isRight = corner === 'top-right' || corner === 'bottom-right';
+    const isBottom = corner === 'bottom-left' || corner === 'bottom-right';
+    ctx.textAlign = isRight ? 'right' : 'left';
+    ctx.textBaseline = isBottom ? 'bottom' : 'top';
+    ctx.fillText(clean, isRight ? width - pad : pad, isBottom ? height - pad : pad, width - pad * 2);
+  }
+  ctx.restore();
+}
+
 async function encodeFromSource(
   source: ImageBitmap | HTMLImageElement,
   targetW: number,
   targetH: number,
   mime: ImageOutputFormat,
-  quality01: number
+  quality01: number,
+  extras?: {
+    useLanczos?: boolean;
+    watermarkText?: string;
+    watermarkOpacity?: number;
+    watermarkCorner?: WatermarkCornerPos;
+    srcW?: number;
+    srcH?: number;
+  }
 ): Promise<Blob> {
-  // Use OffscreenCanvas when available for smooth non-blocking rendering
-  if (typeof OffscreenCanvas !== 'undefined') {
+  const needsCanvasExtras = Boolean(extras?.useLanczos || extras?.watermarkText?.trim());
+
+  if (!needsCanvasExtras && typeof OffscreenCanvas !== 'undefined') {
     try {
       const offscreen = new OffscreenCanvas(targetW, targetH);
       const ctx = offscreen.getContext('2d');
@@ -123,9 +169,46 @@ async function encodeFromSource(
     ctx.fillStyle = '#0b0d10';
     ctx.fillRect(0, 0, targetW, targetH);
   }
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, 0, 0, targetW, targetH);
+
+  if (extras?.useLanczos && extras.srcW && extras.srcH && targetW * targetH <= 16_800_000) {
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = extras.srcW;
+    srcCanvas.height = extras.srcH;
+    const sCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    if (sCtx) {
+      sCtx.drawImage(source, 0, 0, extras.srcW, extras.srcH);
+      const srcData = sCtx.getImageData(0, 0, extras.srcW, extras.srcH);
+      const upscaled = resampleLanczos3(
+        new Uint8ClampedArray(srcData.data),
+        extras.srcW,
+        extras.srcH,
+        targetW,
+        targetH,
+        3
+      );
+      const sharpened = applyUnsharpMask(upscaled, targetW, targetH, 0.28);
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(sharpened), targetW, targetH), 0, 0);
+    } else {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(source, 0, 0, targetW, targetH);
+    }
+  } else {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, targetW, targetH);
+  }
+
+  if (extras?.watermarkText?.trim()) {
+    drawWatermark(
+      ctx,
+      targetW,
+      targetH,
+      extras.watermarkText,
+      extras.watermarkOpacity ?? 0.65,
+      extras.watermarkCorner ?? 'bottom-right'
+    );
+  }
 
   const blob = await new Promise<Blob | null>((resolve) => {
     canvas.toBlob(
@@ -155,7 +238,8 @@ export async function probeImageDimensions(file: File): Promise<{ width?: number
 export async function processImageFile(
   file: File,
   settings: ImageSettings,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  batchIndex = 0
 ): Promise<ProcessedOutput> {
   const started = performance.now();
   onProgress?.(10);
@@ -193,65 +277,104 @@ export async function processImageFile(
   try {
     onProgress?.(35);
 
-    const maxEdge = settings.maxDimension > 0 ? settings.maxDimension : Infinity;
-    const longest = Math.max(decoded.width, decoded.height);
-    let scale = longest > maxEdge ? maxEdge / longest : 1;
-    let outW = Math.max(1, Math.round(decoded.width * scale));
-    let outH = Math.max(1, Math.round(decoded.height * scale));
+    const upscale = settings.upscaleFactor ?? 1;
+    let outW: number;
+    let outH: number;
+    let scale = 1;
+    let usedLanczos = false;
+
+    if (upscale > 1) {
+      const cap = 4096;
+      const desiredW = decoded.width * upscale;
+      const desiredH = decoded.height * upscale;
+      const clampScale = Math.min(1, cap / Math.max(desiredW, desiredH));
+      outW = Math.max(1, Math.round(desiredW * clampScale));
+      outH = Math.max(1, Math.round(desiredH * clampScale));
+      usedLanczos = true;
+    } else {
+      const maxEdge = settings.maxDimension > 0 ? settings.maxDimension : Infinity;
+      const longest = Math.max(decoded.width, decoded.height);
+      scale = longest > maxEdge ? maxEdge / longest : 1;
+      outW = Math.max(1, Math.round(decoded.width * scale));
+      outH = Math.max(1, Math.round(decoded.height * scale));
+    }
 
     const targetBytes =
       settings.targetSizeMb && settings.targetSizeMb > 0
         ? Math.round(settings.targetSizeMb * 1024 * 1024)
         : null;
 
-    let finalBlob: Blob;
+    const extras = {
+      useLanczos: usedLanczos,
+      watermarkText: settings.watermarkText,
+      watermarkOpacity: settings.watermarkOpacity,
+      watermarkCorner: settings.watermarkCorner,
+      srcW: decoded.width,
+      srcH: decoded.height,
+    };
+
+    let finalBlob: Blob | null = null;
     const baseQuality = Math.min(1, Math.max(0.1, settings.quality / 100));
 
-    if (targetBytes && effectiveFormat !== 'image/png') {
-      // First attempt at configured quality
-      finalBlob = await encodeFromSource(decoded.source, outW, outH, effectiveFormat, baseQuality);
-      onProgress?.(60);
+    // Fast Web Worker path for pure resize/re-encode without target-MB binary search or watermark/Lanczos
+    if (!targetBytes && !usedLanczos && !settings.watermarkText?.trim() && effectiveFormat !== 'image/jpeg') {
+      finalBlob = await runWorkerImageEncode(file, outW, outH, effectiveFormat, baseQuality);
+    }
 
-      // Binary search quality down if larger than targetBytes
-      if (finalBlob.size > targetBytes) {
-        let low = 0.14;
-        let high = baseQuality;
-        let bestBlob = finalBlob;
-        for (let step = 0; step < 5; step++) {
-          const mid = (low + high) / 2;
-          const candidate = await encodeFromSource(decoded.source, outW, outH, effectiveFormat, mid);
-          if (candidate.size <= targetBytes) {
-            bestBlob = candidate;
-            low = mid;
-          } else {
-            bestBlob = candidate;
-            high = mid;
+    if (!finalBlob) {
+      if (targetBytes && effectiveFormat !== 'image/png') {
+        finalBlob = await encodeFromSource(decoded.source, outW, outH, effectiveFormat, baseQuality, extras);
+        onProgress?.(60);
+
+        if (finalBlob.size > targetBytes) {
+          let low = 0.14;
+          let high = baseQuality;
+          let bestBlob = finalBlob;
+          for (let step = 0; step < 5; step++) {
+            const mid = (low + high) / 2;
+            const candidate = await encodeFromSource(decoded.source, outW, outH, effectiveFormat, mid, extras);
+            if (candidate.size <= targetBytes) {
+              bestBlob = candidate;
+              low = mid;
+            } else {
+              bestBlob = candidate;
+              high = mid;
+            }
           }
+          finalBlob = bestBlob;
         }
-        finalBlob = bestBlob;
-      }
 
-      // Still over target? Gently downscale up to 2 passes
-      let resizeTries = 0;
-      while (finalBlob.size > targetBytes && resizeTries < 2 && outW > 640 && outH > 640) {
-        scale *= 0.78;
-        outW = Math.max(1, Math.round(decoded.width * scale));
-        outH = Math.max(1, Math.round(decoded.height * scale));
-        finalBlob = await encodeFromSource(decoded.source, outW, outH, effectiveFormat, 0.72);
-        resizeTries++;
+        let resizeTries = 0;
+        while (finalBlob.size > targetBytes && resizeTries < 2 && outW > 640 && outH > 640) {
+          scale *= 0.78;
+          outW = Math.max(1, Math.round(decoded.width * scale));
+          outH = Math.max(1, Math.round(decoded.height * scale));
+          finalBlob = await encodeFromSource(decoded.source, outW, outH, effectiveFormat, 0.72, {
+            ...extras,
+            useLanczos: false,
+          });
+          resizeTries++;
+        }
+      } else {
+        finalBlob = await encodeFromSource(decoded.source, outW, outH, effectiveFormat, baseQuality, extras);
       }
-    } else {
-      finalBlob = await encodeFromSource(decoded.source, outW, outH, effectiveFormat, baseQuality);
     }
 
     onProgress?.(92);
 
     const ext = getExtensionForMime(effectiveFormat);
-    const filename = swapExtension(file.name, ext);
+    const filename = settings.autoRenamePattern?.trim()
+      ? formatAutoRenameTemplate(file.name, settings.autoRenamePattern, batchIndex, ext, {
+          width: outW,
+          height: outH,
+        })
+      : swapExtension(file.name, ext, upscale > 1 ? `-${upscale}x` : '');
     const url = URL.createObjectURL(finalBlob);
 
     const notes: string[] = [];
     if (usedFallbackFormat) notes.push(usedFallbackFormat);
+    if (upscale > 1) notes.push(`Lanczos-3 sharpened ${upscale}× upscale (${outW}×${outH}).`);
+    if (settings.watermarkText?.trim()) notes.push('Custom watermark applied.');
     if (settings.stripMetadata) {
       notes.push('EXIF, GPS, and embedded metadata stripped via clean canvas re-encode.');
     }

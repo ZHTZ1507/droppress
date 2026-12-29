@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type { DropItem } from './types';
+import { runWorkerZip } from './workerClient';
 
 function deduplicateName(name: string, used: Set<string>): string {
   if (!used.has(name)) {
@@ -24,16 +25,29 @@ export async function exportBatchAsZip(items: DropItem[]): Promise<{ url: string
     throw new Error('Process at least one file before exporting a ZIP archive.');
   }
 
-  const zip = new JSZip();
   const usedNames = new Set<string>();
-
+  const workerEntries: { name: string; buffer: ArrayBuffer }[] = [];
   for (const item of ready) {
     if (!item.output) continue;
     const entryName = deduplicateName(item.output.filename, usedNames);
-    zip.file(entryName, item.output.blob);
+    workerEntries.push({
+      name: entryName,
+      buffer: await item.output.blob.arrayBuffer(),
+    });
   }
 
-  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  // Try off-main-thread Web Worker compression first
+  let blob = await runWorkerZip(workerEntries);
+  if (!blob) {
+    const zip = new JSZip();
+    const fallbackUsed = new Set<string>();
+    for (const item of ready) {
+      if (!item.output) continue;
+      zip.file(deduplicateName(item.output.filename, fallbackUsed), item.output.blob);
+    }
+    blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  }
+
   const stamp = new Date().toISOString().slice(0, 10);
   return {
     url: URL.createObjectURL(blob),

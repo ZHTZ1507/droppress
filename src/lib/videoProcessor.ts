@@ -1,22 +1,57 @@
 import { calculateTwoPassBitrate } from './bitrateMath';
 import { swapExtension } from './format';
+import { encodeAnimatedGif, type GifFrameInput } from './gifEncoder';
 import type { ProcessedOutput, VideoSettings } from './types';
 
-function pickSupportedVideoMime(includeAudio: boolean): string {
+function pickSupportedVideoMime(includeAudio: boolean, preferHardware = true): string {
   const candidates = includeAudio
-    ? [
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp8,opus',
-        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-        'video/webm',
-      ]
-    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4', 'video/webm'];
+    ? preferHardware
+      ? [
+          'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm',
+        ]
+      : [
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+          'video/webm',
+        ]
+    : preferHardware
+      ? ['video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+      : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4', 'video/webm'];
 
   if (typeof MediaRecorder === 'undefined') return '';
   for (const mime of candidates) {
     if (MediaRecorder.isTypeSupported(mime)) return mime;
   }
   return '';
+}
+
+/**
+ * Probes browser WebCodecs VideoEncoder hardware acceleration availability.
+ */
+export async function probeHardwareVideoAccel(): Promise<boolean> {
+  try {
+    const g = globalThis as typeof globalThis & {
+      VideoEncoder?: {
+        isConfigSupported: (cfg: Record<string, unknown>) => Promise<{ supported?: boolean }>;
+      };
+    };
+    if (!g.VideoEncoder?.isConfigSupported) return false;
+    const res = await g.VideoEncoder.isConfigSupported({
+      codec: 'avc1.42E01E',
+      width: 1280,
+      height: 720,
+      bitrate: 2_000_000,
+      framerate: 30,
+      hardwareAcceleration: 'prefer-hardware',
+    });
+    return Boolean(res?.supported);
+  } catch {
+    return false;
+  }
 }
 
 export async function probeVideoMetadata(
@@ -164,7 +199,8 @@ export async function shrinkVideoFile(
     }
 
     combinedStream = new MediaStream(tracks);
-    const mimeType = pickSupportedVideoMime(hasAudioTrack);
+    const preferHw = settings.preferHardwareAccel ?? true;
+    const mimeType = pickSupportedVideoMime(hasAudioTrack, preferHw);
     if (!mimeType) {
       throw new Error('No supported video recording codec found in this browser.');
     }
@@ -204,7 +240,6 @@ export async function shrinkVideoFile(
 
     recorder.start(250);
 
-    // Keep element quiet while still allowing audio track capture
     video.volume = hasAudioTrack ? 0.01 : 0;
     await video.play().catch(() => {
       throw new Error('Browser blocked media playback during encoding. Click Shrink again.');
@@ -297,7 +332,7 @@ export async function shrinkVideoFile(
       size: finalBlob.size,
       width: plan.outputWidth,
       height: plan.outputHeight,
-      note: `${plan.videoKbps.toLocaleString()} kbps target · ${plan.outputWidth}×${plan.outputHeight} @ ${plan.recommendedFps} fps${hasAudioTrack ? '' : ' (silent video stream)'}`,
+      note: `${plan.videoKbps.toLocaleString()} kbps · ${plan.outputWidth}×${plan.outputHeight} @ ${plan.recommendedFps} fps · ${preferHw ? 'GPU-preferred' : 'VP8/VP9'}${hasAudioTrack ? '' : ' (silent)'}`,
       durationMs: Math.round(performance.now() - started),
     };
   } finally {
@@ -336,18 +371,108 @@ export async function extractVideoPosterFrame(file: File): Promise<ProcessedOutp
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/webp', 0.88)
+      canvas.toBlob((b) => resolve(b), 'image/png')
     );
     if (!blob) throw new Error('Snapshot export failed.');
     return {
       blob,
       url: URL.createObjectURL(blob),
-      filename: swapExtension(file.name, 'webp', '-frame'),
-      mimeType: 'image/webp',
+      filename: swapExtension(file.name, 'png', '-frame'),
+      mimeType: 'image/png',
       size: blob.size,
       width: canvas.width,
       height: canvas.height,
-      note: 'Captured crisp keyframe as WebP.',
+      note: 'Captured crisp keyframe as PNG.',
+      durationMs: Math.round(performance.now() - started),
+    };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Converts a trimmed video clip into a real looping animated GIF89a completely offline.
+ */
+export async function convertVideoToAnimatedGif(
+  file: File,
+  options: {
+    startSec?: number;
+    endSec?: number;
+    fps?: number;
+    maxWidth?: number;
+    onProgress?: (pct: number) => void;
+  } = {}
+): Promise<ProcessedOutput> {
+  const started = performance.now();
+  const url = URL.createObjectURL(file);
+  const fps = Math.max(4, Math.min(12, options.fps ?? 8));
+  const maxWidth = Math.max(160, Math.min(480, options.maxWidth ?? 360));
+
+  try {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = url;
+
+    await new Promise<void>((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject(new Error('Could not decode video for GIF export.'));
+    });
+
+    const fullDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 4;
+    const start = Math.max(0, Math.min(options.startSec ?? 0, Math.max(0, fullDur - 0.4)));
+    const end = Math.min(fullDur, options.endSec && options.endSec > start ? options.endSec : Math.min(fullDur, start + 4));
+    const span = Math.max(0.4, Math.min(8, end - start));
+
+    const aspect = (video.videoHeight || 720) / Math.max(1, video.videoWidth || 1280);
+    const outW = Math.min(maxWidth, video.videoWidth || 360);
+    const outH = Math.max(1, Math.round(outW * aspect));
+    const totalFrames = Math.max(2, Math.min(40, Math.round(span * fps)));
+    const delayMs = Math.round(1000 / fps);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Unable to initialize canvas for GIF export.');
+
+    const frames: GifFrameInput[] = [];
+    for (let i = 0; i < totalFrames; i++) {
+      const targetTime = start + (i / Math.max(1, totalFrames - 1)) * span;
+      video.currentTime = targetTime;
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 450);
+        video.onseeked = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+      });
+      ctx.drawImage(video, 0, 0, outW, outH);
+      const data = ctx.getImageData(0, 0, outW, outH);
+      frames.push({
+        rgba: new Uint8ClampedArray(data.data),
+        width: outW,
+        height: outH,
+        delayMs,
+      });
+      options.onProgress?.(Math.min(85, Math.round(((i + 1) / totalFrames) * 80)));
+    }
+
+    options.onProgress?.(92);
+    const gifBytes = encodeAnimatedGif(frames);
+    const blob = new Blob([new Uint8Array(gifBytes)], { type: 'image/gif' });
+    options.onProgress?.(100);
+
+    return {
+      blob,
+      url: URL.createObjectURL(blob),
+      filename: swapExtension(file.name, 'gif', '-clip'),
+      mimeType: 'image/gif',
+      size: blob.size,
+      width: outW,
+      height: outH,
+      note: `Encoded ${frames.length}-frame animated GIF (${outW}×${outH} @ ${fps} fps) 100% locally.`,
       durationMs: Math.round(performance.now() - started),
     };
   } finally {

@@ -309,6 +309,75 @@ body,
     -7px 0;
 }
 
+.dp-checkerboard-dark {
+  background-color: #0d1320;
+  background-image:
+    linear-gradient(45deg, rgba(148, 163, 184, 0.14) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(148, 163, 184, 0.14) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.14) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.14) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+}
+
+[data-theme="daylight"] .dp-checkerboard-dark {
+  background-color: #e2e8f0;
+  background-image:
+    linear-gradient(45deg, rgba(15, 23, 42, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(15, 23, 42, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(15, 23, 42, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(15, 23, 42, 0.08) 75%);
+}
+
+/* Layered glassmorphic card with theme-glow hover reflection */
+.dp-glass-card {
+  position: relative;
+  background-color: var(--bg-surface);
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.045) 0%,
+    rgba(255, 255, 255, 0) 48%
+  );
+  border-color: var(--border-hairline);
+  box-shadow:
+    0 12px 32px -18px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  transition:
+    border-color 180ms ease,
+    box-shadow 200ms ease,
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dp-glass-card:hover {
+  border-color: var(--accent-border);
+  box-shadow:
+    0 16px 38px -18px rgba(0, 0, 0, 0.65),
+    0 0 26px -10px var(--accent-glow),
+    0 1px 0 rgba(255, 255, 255, 0.1) inset;
+}
+
+[data-theme="daylight"] .dp-glass-card {
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(241, 245, 249, 0.65) 100%
+  );
+  box-shadow:
+    0 10px 26px -16px rgba(15, 23, 42, 0.16),
+    0 1px 0 rgba(255, 255, 255, 0.95) inset;
+}
+
+[data-theme="daylight"] .dp-glass-card:hover {
+  box-shadow:
+    0 14px 30px -14px rgba(15, 23, 42, 0.2),
+    0 0 24px -10px var(--accent-glow),
+    0 1px 0 rgba(255, 255, 255, 1) inset;
+}
+
 /* ============================================================================
    3. Harmonize Existing Dark Tailwind Utility Classes Across All 7 Modes
       When Pure Daylight (light mode) is active

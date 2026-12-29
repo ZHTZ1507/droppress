@@ -48,12 +48,19 @@ export interface DropItem {
   error?: string;
 }
 
+export type WatermarkCornerPos = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center';
+
 export interface ImageSettings {
   format: ImageOutputFormat;
   quality: number; // 10 - 100
   maxDimension: MaxDimensionOption;
   stripMetadata: boolean;
   targetSizeMb: number | null;
+  upscaleFactor?: 1 | 2 | 4;
+  watermarkText?: string;
+  watermarkOpacity?: number;
+  watermarkCorner?: WatermarkCornerPos;
+  autoRenamePattern?: string;
 }
 
 export interface PdfSettings {
@@ -68,6 +75,7 @@ export interface VideoSettings {
   maxHeight: 0 | 1080 | 720 | 480;
   fps: 0 | 30 | 24;
   muteAudio: boolean;
+  preferHardwareAccel?: boolean;
   trimStart?: number;
   trimEnd?: number;
   captionText?: string;

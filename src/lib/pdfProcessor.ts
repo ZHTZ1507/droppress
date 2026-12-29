@@ -3,6 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import { swapExtension } from './format';
 import { parsePageRange } from './pdfRange';
 import type { PdfSettings, ProcessedOutput } from './types';
+import { runWorkerPdfMerge } from './workerClient';
 
 function scrubPdfMetadata(doc: PDFDocument): void {
   doc.setTitle('');
@@ -123,32 +124,109 @@ export async function mergePdfFiles(
     throw new Error('Add at least 2 PDF files to merge.');
   }
   const started = performance.now();
-  const merged = await PDFDocument.create();
-  let totalPages = 0;
+  onProgress?.(15);
 
+  const buffers: ArrayBuffer[] = [];
   for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const bytes = await file.arrayBuffer();
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
-    const indices = Array.from({ length: doc.getPageCount() }, (_, idx) => idx);
-    const copied = await merged.copyPages(doc, indices);
-    for (const page of copied) merged.addPage(page);
-    totalPages += indices.length;
-    onProgress?.(Math.round(((i + 1) / files.length) * 85));
+    buffers.push(await files[i].arrayBuffer());
   }
 
-  if (stripMetadata) scrubPdfMetadata(merged);
-  const saved = await merged.save({ useObjectStreams: true });
-  const blob = new Blob([new Uint8Array(saved)], { type: 'application/pdf' });
-  onProgress?.(100);
+  // Offload multi-PDF merge to Web Worker when available
+  let blob = await runWorkerPdfMerge(
+    buffers.map((b) => b.slice(0)),
+    stripMetadata
+  );
 
+  let totalPages = 0;
+  if (!blob) {
+    const merged = await PDFDocument.create();
+    for (let i = 0; i < buffers.length; i++) {
+      const doc = await PDFDocument.load(buffers[i], { ignoreEncryption: true });
+      const indices = Array.from({ length: doc.getPageCount() }, (_, idx) => idx);
+      const copied = await merged.copyPages(doc, indices);
+      for (const page of copied) merged.addPage(page);
+      totalPages += indices.length;
+      onProgress?.(Math.round(((i + 1) / buffers.length) * 85));
+    }
+    if (stripMetadata) scrubPdfMetadata(merged);
+    const saved = await merged.save({ useObjectStreams: true });
+    blob = new Blob([new Uint8Array(saved)], { type: 'application/pdf' });
+  } else {
+    onProgress?.(85);
+  }
+
+  onProgress?.(100);
   return {
     blob,
     url: URL.createObjectURL(blob),
     filename: `droppress-merged-${files.length}-files.pdf`,
     mimeType: 'application/pdf',
     size: blob.size,
-    note: `Merged ${files.length} PDFs (${totalPages} total pages) in your exact queue order.`,
+    note: `Merged ${files.length} PDFs${totalPages ? ` (${totalPages} total pages)` : ''} in your exact queue order.`,
+    strippedMetadata: stripMetadata,
+    durationMs: Math.round(performance.now() - started),
+  };
+}
+
+/**
+ * Converts one or more PNG/JPG/WebP images into a clean multi-page PDF document via pdf-lib.
+ */
+export async function imagesToPdf(
+  files: File[],
+  stripMetadata = true,
+  onProgress?: (pct: number) => void
+): Promise<ProcessedOutput> {
+  if (files.length === 0) {
+    throw new Error('Select at least 1 image to build a PDF.');
+  }
+  const started = performance.now();
+  const doc = await PDFDocument.create();
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    let embedded;
+    if (file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name)) {
+      embedded = await doc.embedJpg(await file.arrayBuffer());
+    } else if (file.type === 'image/png' || /\.png$/i.test(file.name)) {
+      embedded = await doc.embedPng(await file.arrayBuffer());
+    } else {
+      // Transcode WebP/AVIF/GIF to PNG via canvas before embedding
+      const bmp = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = bmp.width;
+      canvas.height = bmp.height;
+      canvas.getContext('2d')?.drawImage(bmp, 0, 0);
+      bmp.close();
+      const pngBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
+      if (!pngBlob) continue;
+      embedded = await doc.embedPng(await pngBlob.arrayBuffer());
+    }
+
+    const page = doc.addPage([embedded.width, embedded.height]);
+    page.drawImage(embedded, {
+      x: 0,
+      y: 0,
+      width: embedded.width,
+      height: embedded.height,
+    });
+    onProgress?.(Math.min(90, Math.round(((i + 1) / files.length) * 85)));
+  }
+
+  if (stripMetadata) scrubPdfMetadata(doc);
+  const saved = await doc.save({ useObjectStreams: true });
+  const blob = new Blob([new Uint8Array(saved)], { type: 'application/pdf' });
+  onProgress?.(100);
+
+  return {
+    blob,
+    url: URL.createObjectURL(blob),
+    filename:
+      files.length === 1
+        ? swapExtension(files[0].name, 'pdf')
+        : `droppress-images-${files.length}-pages.pdf`,
+    mimeType: 'application/pdf',
+    size: blob.size,
+    note: `Combined ${files.length} image${files.length === 1 ? '' : 's'} into a crisp multi-page PDF locally.`,
     strippedMetadata: stripMetadata,
     durationMs: Math.round(performance.now() - started),
   };
