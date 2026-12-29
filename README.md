@@ -1,8 +1,8 @@
 # DropPress
-https://droppress-uxuh-hrpfvstnq-zhtz1507.vercel.app/
+
 **Drop. Shrink. Enhance. 100% offline.**
 
-**[Launch Live Web App (Free Public Beta) →](https://vercel.app)**
+**[Launch Live Web App (Free Public Beta) →]([https://vercel.app](https://droppress-uxuh-hrpfvstnq-zhtz1507.vercel.app/))**
 
 DropPress is an all-in-one, local-first browser studio that removes image backgrounds, shrinks videos to exact upload limits, edits PDFs, and saves your processed files inside an offline IndexedDB vault—**with zero server uploads and zero tracking.**
 
