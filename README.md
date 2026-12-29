@@ -2,7 +2,7 @@
 
 **Drop. Shrink. Enhance. 100% offline.**
 
-**[Launch Live Web App (Free Public Beta) →](https://droppress.vercel.app)
+[Launch Live Web App (Free Public Beta) →](https://droppress.vercel.app)
 
 DropPress is a local-first browser studio for images, videos, PDFs, 3D models, and daily utilities. Everything runs inside your browser with zero file uploads and zero server costs.
 
