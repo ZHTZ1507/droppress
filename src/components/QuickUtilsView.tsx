@@ -28,7 +28,9 @@ import {
   type ShortLinkRecord,
 } from '../lib/linkCodec';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
+import { UX_LOCALES } from '../lib/uxLocales';
 import { triggerDownload } from '../lib/zipExporter';
+import { AdvancedAccordion } from './AdvancedAccordion';
 
 interface QuickUtilsViewProps {
   isPro: boolean;
@@ -42,6 +44,7 @@ type UtilTab = 'qr' | 'links' | 'password' | 'hash';
 
 export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNotify }: QuickUtilsViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
+  const u = UX_LOCALES[locale];
   const [tab, setTab] = useState<UtilTab>('qr');
 
   // QR state
@@ -228,14 +231,14 @@ export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNoti
     (expectedClean === sha256.toLowerCase() || expectedClean === md5.toLowerCase());
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
       <div className="mx-auto w-full max-w-5xl space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
             <h1 className="font-display text-[22px] font-semibold tracking-tight text-[#EEF0F4]">
               {t.utilsTitle}
             </h1>
-            <p className="mt-1 text-[13.5px] text-[#98A2B3]">{t.utilsSub}</p>
+            <p className="mt-1 text-[13.5px] text-[#98A2B3]">{u.utilsSimpleHint}</p>
           </div>
           <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
             {(
@@ -250,7 +253,7 @@ export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNoti
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`h-8 whitespace-nowrap rounded-md px-3 text-[12px] font-medium transition-colors ${
+                className={`min-h-[44px] whitespace-nowrap rounded-md px-3 text-[12px] font-medium transition-colors sm:min-h-[32px] ${
                   tab === id ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
                 }`}
               >
@@ -309,28 +312,28 @@ export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNoti
                 </button>
               </div>
 
-              <hr className="border-white/[0.07]" />
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[12.5px]">
-                  <span className="font-medium text-[#EEF0F4]">{t.batchQr}</span>
-                  {!isPro && <Lock className="h-3 w-3 text-[#7D8798]" />}
+              <AdvancedAccordion locale={locale}>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[12.5px]">
+                    <span className="font-medium text-[#EEF0F4]">{t.batchQr}</span>
+                    {!isPro && <Lock className="h-3 w-3 text-[#7D8798]" />}
+                  </div>
+                  <textarea
+                    rows={4}
+                    value={csvBatch}
+                    onChange={(e) => setCsvBatch(e.target.value)}
+                    className="font-mono-num w-full rounded-md border border-white/[0.1] bg-[#0B0D10] p-3 text-[12px] text-[#CBD2DC]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleBatchQrZip}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#3B82F6]/40 bg-[#3B82F6]/12 px-4 text-[12.5px] font-medium text-[#93C5FD] sm:min-h-[36px]"
+                  >
+                    {!isPro && <Lock className="h-3 w-3" />}
+                    {t.qrExportCsvZip}
+                  </button>
                 </div>
-                <textarea
-                  rows={4}
-                  value={csvBatch}
-                  onChange={(e) => setCsvBatch(e.target.value)}
-                  className="font-mono-num w-full rounded-md border border-white/[0.1] bg-[#0B0D10] p-3 text-[12px] text-[#CBD2DC]"
-                />
-                <button
-                  type="button"
-                  onClick={handleBatchQrZip}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#3B82F6]/40 bg-[#3B82F6]/12 px-4 text-[12.5px] font-medium text-[#93C5FD]"
-                >
-                  {!isPro && <Lock className="h-3 w-3" />}
-                  {t.qrExportCsvZip}
-                </button>
-              </div>
+              </AdvancedAccordion>
             </div>
 
             <div className="flex flex-col items-center gap-4 rounded-xl border border-white/[0.08] bg-[#12151A] p-5">
@@ -345,14 +348,14 @@ export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNoti
                 <button
                   type="button"
                   onClick={() => qrPreview && triggerDownload(qrPreview, 'droppress-qr.png')}
-                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md bg-[#3B82F6] text-[12.5px] font-semibold text-white hover:bg-[#60A5FA]"
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-[#3B82F6] text-[12.5px] font-semibold text-white hover:bg-[#60A5FA] sm:min-h-[38px]"
                 >
                   <Download className="h-3.5 w-3.5" /> PNG
                 </button>
                 <button
                   type="button"
                   onClick={downloadQrSvg}
-                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md border border-white/[0.12] bg-[#171B22] text-[12.5px] font-medium text-[#EEF0F4]"
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md border border-white/[0.12] bg-[#171B22] text-[12.5px] font-medium text-[#EEF0F4] sm:min-h-[38px]"
                 >
                   <Download className="h-3.5 w-3.5" /> SVG
                 </button>

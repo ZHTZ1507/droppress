@@ -7,6 +7,7 @@ import {
   FileText,
   Film,
   FolderOpen,
+  Grid,
   Image as ImageIcon,
   KanbanSquare,
   Keyboard,
@@ -27,6 +28,7 @@ import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
 import { STUDIO_TRANSLATIONS, getLocalizedThemeDisplay } from '../lib/studioI18n';
 import { THEMES, type ThemeId } from '../lib/themes';
 import type { Preset } from '../lib/types';
+import { UX_LOCALES } from '../lib/uxLocales';
 import type { ToolModule } from './Sidebar';
 
 interface CommandItem {
@@ -106,6 +108,7 @@ export function CommandPalette({
       { id: 'mode-pdf', group: t.cmdGroupModes, label: t.navPdf, icon: FileText, action: () => onSelectTool('pdf') },
       { id: 'mode-code', group: t.cmdGroupModes, label: t.navCode, icon: Code2, action: () => onSelectTool('code') },
       { id: 'mode-utils', group: t.cmdGroupModes, label: t.navUtils, icon: Wrench, action: () => onSelectTool('utils') },
+      { id: 'mode-all-tools', group: t.cmdGroupModes, label: UX_LOCALES[locale].allToolsTitle, icon: Grid, action: () => onSelectTool('all-tools') },
     ];
 
     const presetItems: CommandItem[] = presets.map((preset) => {
@@ -185,6 +188,7 @@ export function CommandPalette({
     return [...modes, ...themeItems, ...presetItems, ...quick];
   }, [
     isPro,
+    locale,
     onOpenPicker,
     onOpenPresets,
     onOpenProModal,

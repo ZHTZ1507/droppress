@@ -20,6 +20,8 @@ import {
   type CurrencyRatesSnapshot,
 } from '../lib/mathStatsEngine';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
+import { UX_LOCALES } from '../lib/uxLocales';
+import { AdvancedAccordion } from './AdvancedAccordion';
 
 interface MathDataViewProps {
   locale?: SupportedLocale;
@@ -32,6 +34,7 @@ const UNIT_LIST = ['km', 'mile', 'm', 'cm', 'kg', 'lb', 'g', 'degC', 'degF', 'L'
 
 export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
+  const u = UX_LOCALES[locale];
   const [tab, setTab] = useState<MathTab>('solver');
 
   // Math Expression & Plotter
@@ -198,20 +201,20 @@ export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
             <h1 className="font-display text-[22px] font-semibold tracking-tight text-[#EEF0F4]">
               {s.mathTitle}
             </h1>
-            <p className="mt-1 text-[13px] text-[#98A2B3]">{s.mathSub}</p>
+            <p className="mt-1 text-[13px] text-[#98A2B3]">{u.mathSimpleHint}</p>
           </div>
           <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
             <button
               type="button"
               onClick={() => setTab('solver')}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-[12px] font-medium sm:min-h-[32px] ${
                 tab === 'solver' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >
@@ -220,7 +223,7 @@ export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
             <button
               type="button"
               onClick={() => setTab('currency')}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-[12px] font-medium sm:min-h-[32px] ${
                 tab === 'currency' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >
@@ -255,55 +258,55 @@ export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
                   </label>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="rounded-lg border border-white/[0.07] bg-[#0B0D10] p-3">
-                    <div className="text-[10.5px] uppercase text-[#8B95A7]">{s.mathEvalResult}</div>
-                    <div className="font-mono-num mt-1 truncate text-[15px] font-semibold text-[#4ADE80]">
-                      {evalRes.ok ? evalRes.formatted : evalRes.error}
-                    </div>
+                <div className="rounded-lg border border-white/[0.07] bg-[#0B0D10] p-3">
+                  <div className="text-[10.5px] uppercase text-[#8B95A7]">{s.mathEvalResult}</div>
+                  <div className="font-mono-num mt-1 truncate text-[16px] font-semibold text-[#4ADE80]">
+                    {evalRes.ok ? evalRes.formatted : evalRes.error}
                   </div>
+                </div>
+
+                <AdvancedAccordion locale={locale}>
                   <div className="rounded-lg border border-white/[0.07] bg-[#0B0D10] p-3">
                     <div className="text-[10.5px] uppercase text-[#8B95A7]">{s.mathDerivative}</div>
                     <div className="font-mono-num mt-1 truncate text-[13.5px] font-semibold text-[#93C5FD]">
                       {derivRes.ok ? derivRes.formatted : derivRes.error}
                     </div>
                   </div>
-                </div>
-
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between text-[11.5px] text-[#98A2B3]">
-                    <span>{s.mathPlotPreview}</span>
-                    <span className="font-mono-num">
-                      x ∈ [{xMin}, {xMax}]
-                    </span>
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between text-[11.5px] text-[#98A2B3]">
+                      <span>{s.mathPlotPreview}</span>
+                      <span className="font-mono-num">
+                        x ∈ [{xMin}, {xMax}]
+                      </span>
+                    </div>
+                    <canvas
+                      ref={plotCanvasRef}
+                      width={520}
+                      height={200}
+                      className="h-[180px] w-full rounded-lg border border-white/[0.08]"
+                    />
+                    <div className="flex items-center gap-3 text-[11px] text-[#8B95A7]">
+                      <label className="flex items-center gap-1.5">
+                        {s.mathMinX}
+                        <input
+                          type="number"
+                          value={xMin}
+                          onChange={(e) => setXMin(Number(e.target.value))}
+                          className="font-mono-num h-7 w-16 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4]"
+                        />
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        {s.mathMaxX}
+                        <input
+                          type="number"
+                          value={xMax}
+                          onChange={(e) => setXMax(Number(e.target.value))}
+                          className="font-mono-num h-7 w-16 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4]"
+                        />
+                      </label>
+                    </div>
                   </div>
-                  <canvas
-                    ref={plotCanvasRef}
-                    width={520}
-                    height={200}
-                    className="h-[190px] w-full rounded-lg border border-white/[0.08]"
-                  />
-                  <div className="flex items-center gap-3 text-[11px] text-[#8B95A7]">
-                    <label className="flex items-center gap-1.5">
-                      {s.mathMinX}
-                      <input
-                        type="number"
-                        value={xMin}
-                        onChange={(e) => setXMin(Number(e.target.value))}
-                        className="font-mono-num h-7 w-16 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4]"
-                      />
-                    </label>
-                    <label className="flex items-center gap-1.5">
-                      {s.mathMaxX}
-                      <input
-                        type="number"
-                        value={xMax}
-                        onChange={(e) => setXMax(Number(e.target.value))}
-                        className="font-mono-num h-7 w-16 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4]"
-                      />
-                    </label>
-                  </div>
-                </div>
+                </AdvancedAccordion>
               </div>
 
               {/* Scientific Unit Converter */}
@@ -334,7 +337,7 @@ export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
                       setUnitFrom(unitTo);
                       setUnitTo(prevF);
                     }}
-                    aria-label={s.mathUnitHeading}
+                    aria-label="Swap units"
                     className="dp-surface-btn inline-flex h-9 w-9 items-center justify-center rounded-md border"
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5" />

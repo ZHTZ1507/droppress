@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from 'react';
 import { fmt, type SupportedLocale } from '../lib/i18n';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
+import { UX_LOCALES } from '../lib/uxLocales';
 import { triggerDownload } from '../lib/zipExporter';
 
 interface FormBuilderViewProps {
@@ -56,6 +57,7 @@ const DEFAULT_FIELDS: FormField[] = [
 
 export function FormBuilderView({ locale = 'en', onNotify }: FormBuilderViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
+  const u = UX_LOCALES[locale];
   const [tab, setTab] = useState<FormTab>('build');
   const [formTitle, setFormTitle] = useState('Beta Product Feedback Survey');
   const [fields, setFields] = useState<FormField[]>(() => {
@@ -204,20 +206,20 @@ export function FormBuilderView({ locale = 'en', onNotify }: FormBuilderViewProp
           : s.formBlockCheckbox;
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
             <h1 className="font-display text-[22px] font-semibold tracking-tight text-[#EEF0F4]">
               {s.formTitle}
             </h1>
-            <p className="mt-1 text-[13px] text-[#98A2B3]">{s.formSub}</p>
+            <p className="mt-1 text-[13px] text-[#98A2B3]">{u.formSimpleHint}</p>
           </div>
-          <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
             <button
               type="button"
               onClick={() => setTab('build')}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-[12px] font-medium sm:min-h-[32px] ${
                 tab === 'build' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >
@@ -226,7 +228,7 @@ export function FormBuilderView({ locale = 'en', onNotify }: FormBuilderViewProp
             <button
               type="button"
               onClick={() => setTab('preview')}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-[12px] font-medium sm:min-h-[32px] ${
                 tab === 'preview' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >
@@ -235,7 +237,7 @@ export function FormBuilderView({ locale = 'en', onNotify }: FormBuilderViewProp
             <button
               type="button"
               onClick={() => setTab('responses')}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-[12px] font-medium sm:min-h-[32px] ${
                 tab === 'responses' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >

@@ -15,25 +15,35 @@ import {
   yamlToJson,
   type CodeLanguage,
 } from '../lib/codeEngine';
-import { fmt, type Translations } from '../lib/i18n';
+import { fmt, type SupportedLocale, type Translations } from '../lib/i18n';
+import { BROKEN_JSON_SAMPLE } from '../lib/sampleFiles';
+import { UX_LOCALES } from '../lib/uxLocales';
+import type { SaveVaultFileInput } from '../lib/vaultDb';
+import type { VaultRecord } from '../lib/vaultModel';
+import { ToolStepHeader } from './ToolStepHeader';
 
 interface CodeStudioViewProps {
   isPro: boolean;
+  locale?: SupportedLocale;
   initialSnippet?: { code: string; token: number } | null;
   t: Translations;
   onOpenProModal: () => void;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
+  onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
 }
 
 type CodeTab = 'format' | 'encode' | 'convert' | 'diff';
 
 export function CodeStudioView({
   isPro,
+  locale = 'en',
   initialSnippet,
   t,
   onOpenProModal,
   onNotify,
+  onSaveToVault,
 }: CodeStudioViewProps) {
+  const u = UX_LOCALES[locale];
   const [tab, setTab] = useState<CodeTab>('format');
   const [lang, setLang] = useState<CodeLanguage>('json');
   const [input, setInput] = useState(
@@ -82,6 +92,16 @@ export function CodeStudioView({
       setOutput(fixed);
       setStatus({ valid: true, message: fmt(t.codeAutoRepaired, { lang: lang.toUpperCase() }) });
       onNotify('success', fmt(t.codeRepairedToast, { lang: lang.toUpperCase() }));
+      if (onSaveToVault) {
+        const blob = new Blob([fixed], { type: 'text/plain;charset=utf-8' });
+        void onSaveToVault({
+          file: blob,
+          name: `repaired.${lang}`,
+          role: 'enhanced',
+          toolUsed: t.navCode,
+          originalSize: new Blob([input]).size,
+        });
+      }
     } catch (err) {
       setStatus({ valid: false, message: err instanceof Error ? err.message : t.codeRepairFailed });
     }
@@ -128,16 +148,29 @@ export function CodeStudioView({
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
       <div className="mx-auto w-full max-w-6xl space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
-          <div>
-            <h1 className="font-display text-[22px] font-semibold tracking-tight text-[#EEF0F4]">
-              {t.codeTitle}
-            </h1>
-            <p className="mt-1 text-[13.5px] text-[#98A2B3]">{t.codeSub}</p>
-          </div>
-          <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
+        <ToolStepHeader
+          title={t.codeTitle}
+          subtitle={u.codeSimpleHint}
+          locale={locale}
+          activeStep={output ? 3 : input.trim() ? 2 : 1}
+          onTrySample={() => {
+            setTab('format');
+            setLang('json');
+            setInput(BROKEN_JSON_SAMPLE);
+            setOutput('');
+            setStatus(null);
+          }}
+          onReset={() => {
+            setInput('');
+            setOutput('');
+            setStatus(null);
+          }}
+        />
+
+        <div className="flex items-center justify-end">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
             {(
               [
                 ['format', t.codeFormatTab],
@@ -150,7 +183,7 @@ export function CodeStudioView({
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`h-8 whitespace-nowrap rounded-md px-3 text-[12px] font-medium transition-colors ${
+                className={`min-h-[44px] whitespace-nowrap rounded-md px-3 text-[12px] font-medium transition-colors sm:min-h-[32px] ${
                   tab === id ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
                 }`}
               >

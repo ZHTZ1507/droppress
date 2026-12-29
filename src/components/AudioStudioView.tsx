@@ -12,13 +12,20 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TRANSLATIONS, fmt, type SupportedLocale } from '../lib/i18n';
+import { createSampleAudioFile } from '../lib/sampleFiles';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import { summarizeMeetingTranscript } from '../lib/textEngine';
+import { UX_LOCALES } from '../lib/uxLocales';
+import type { SaveVaultFileInput } from '../lib/vaultDb';
+import type { VaultRecord } from '../lib/vaultModel';
 import { triggerDownload } from '../lib/zipExporter';
+import { ToolStepHeader } from './ToolStepHeader';
 
 interface AudioStudioViewProps {
   locale?: SupportedLocale;
+  initialFile?: { file: File; token: number } | null;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
+  onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
 }
 
 interface BrowserSpeechRecognition {
@@ -35,9 +42,10 @@ interface BrowserSpeechRecognition {
 const SAMPLE_MEETING =
   'Weekly product engineering standup. We confirmed 100% client-side execution keeps latency below 40ms across mobile devices. Action item: Maya will send the updated design tokens before Friday. Team must review the accessibility checklist before beta launch. Need to schedule a final QA walkthrough with engineering next Monday.';
 
-export function AudioStudioView({ locale = 'en', onNotify }: AudioStudioViewProps) {
+export function AudioStudioView({ locale = 'en', initialFile, onNotify, onSaveToVault }: AudioStudioViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const t = TRANSLATIONS[locale];
+  const u = UX_LOCALES[locale];
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -52,6 +60,37 @@ export function AudioStudioView({ locale = 'en', onNotify }: AudioStudioViewProp
   const [copied, setCopied] = useState(false);
 
   const summary = useMemo(() => summarizeMeetingTranscript(transcript), [transcript]);
+
+  useEffect(() => {
+    if (!initialFile) return;
+    setAudioFile((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return { name: initialFile.file.name, url: URL.createObjectURL(initialFile.file) };
+    });
+  }, [initialFile]);
+
+  const handleTrySampleAudio = async () => {
+    try {
+      const sample = await createSampleAudioFile();
+      setAudioFile((prev) => {
+        if (prev?.url) URL.revokeObjectURL(prev.url);
+        return { name: sample.name, url: URL.createObjectURL(sample) };
+      });
+      setTranscript(SAMPLE_MEETING);
+      onNotify('success', fmt(s.audioToastLoaded, { name: sample.name }));
+    } catch {
+      setTranscript(SAMPLE_MEETING);
+    }
+  };
+
+  const handleResetAudio = () => {
+    if (isRecording) stopRecording();
+    setAudioFile((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+    setTranscript('');
+  };
 
   useEffect(() => {
     if (!isRecording) return;
@@ -199,7 +238,7 @@ export function AudioStudioView({ locale = 'en', onNotify }: AudioStudioViewProp
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
       <input
         ref={fileInputRef}
         type="file"
@@ -211,45 +250,49 @@ export function AudioStudioView({ locale = 'en', onNotify }: AudioStudioViewProp
           if (audioFile?.url) URL.revokeObjectURL(audioFile.url);
           setAudioFile({ name: f.name, url: URL.createObjectURL(f) });
           onNotify('success', fmt(s.audioToastLoaded, { name: f.name }));
+          if (onSaveToVault) {
+            void onSaveToVault({ file: f, name: f.name, role: 'original', toolUsed: t.navAudio });
+          }
           e.target.value = '';
         }}
       />
 
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
-          <div>
-            <h1 className="font-display text-[22px] font-semibold tracking-tight text-[#EEF0F4]">
-              {s.audioTitle}
-            </h1>
-            <p className="mt-1 text-[13px] text-[#98A2B3]">{s.audioSub}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+        <ToolStepHeader
+          title={s.audioTitle}
+          subtitle={u.audioSimpleHint}
+          locale={locale}
+          activeStep={transcript.trim() ? (audioFile ? 3 : 2) : 1}
+          onTrySample={() => void handleTrySampleAudio()}
+          onReset={handleResetAudio}
+        />
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="dp-surface-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3.5 text-[12.5px] font-medium sm:min-h-[36px]"
+          >
+            <Upload className="h-3.5 w-3.5" /> {s.audioLoadFile}
+          </button>
+          {isRecording ? (
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="dp-surface-btn inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[12px] font-medium"
+              onClick={stopRecording}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#EF4444] px-3.5 text-[12.5px] font-semibold text-white sm:min-h-[36px]"
             >
-              <Upload className="h-3.5 w-3.5" /> {s.audioLoadFile}
+              <MicOff className="h-3.5 w-3.5" /> {s.audioStopMic} ({Math.floor(seconds / 60)}:
+              {String(seconds % 60).padStart(2, '0')})
             </button>
-            {isRecording ? (
-              <button
-                type="button"
-                onClick={stopRecording}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#EF4444] px-3.5 text-[12px] font-semibold text-white"
-              >
-                <MicOff className="h-3.5 w-3.5" /> {s.audioStopMic} ({Math.floor(seconds / 60)}:
-                {String(seconds % 60).padStart(2, '0')})
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void startRecording()}
-                className="dp-accent-btn inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[12px] font-semibold"
-              >
-                <Mic className="h-3.5 w-3.5" /> {s.audioStartMic}
-              </button>
-            )}
-          </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void startRecording()}
+              className="dp-accent-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-semibold sm:min-h-[36px]"
+            >
+              <Mic className="h-3.5 w-3.5" /> {s.audioStartMic}
+            </button>
+          )}
         </div>
 
         {/* Waveform & Audio Deck */}
@@ -342,6 +385,14 @@ export function AudioStudioView({ locale = 'en', onNotify }: AudioStudioViewProp
                     const url = URL.createObjectURL(blob);
                     triggerDownload(url, 'droppress-meeting-summary.md');
                     window.setTimeout(() => URL.revokeObjectURL(url), 6000);
+                    if (onSaveToVault) {
+                      void onSaveToVault({
+                        file: blob,
+                        name: 'droppress-meeting-summary.md',
+                        role: 'enhanced',
+                        toolUsed: t.navAudio,
+                      });
+                    }
                   }}
                   className="dp-accent-btn inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-semibold"
                 >

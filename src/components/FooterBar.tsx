@@ -6,11 +6,12 @@ import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
 
 interface FooterBarProps {
   t: Translations;
+  onOpenPresets?: () => void;
   onOpenProModal: () => void;
   onOpenShortcuts: () => void;
 }
 
-export function FooterBar({ t, onOpenProModal, onOpenShortcuts }: FooterBarProps) {
+export function FooterBar({ t, onOpenPresets, onOpenProModal, onOpenShortcuts }: FooterBarProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [isOnline, setIsOnline] = useState(
@@ -30,7 +31,7 @@ export function FooterBar({ t, onOpenProModal, onOpenShortcuts }: FooterBarProps
 
   return (
     <>
-      <footer className="dp-footer flex flex-wrap items-center justify-between gap-3 border-t px-5 py-2.5 text-[12px] backdrop-blur-xl sm:px-6">
+      <footer className="dp-footer hidden h-9 shrink-0 items-center justify-between gap-3 border-t px-5 text-[11.5px] backdrop-blur-xl sm:px-6 lg:flex">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span>{t.localOnly}</span>
           {!isOnline && (
@@ -63,6 +64,15 @@ export function FooterBar({ t, onOpenProModal, onOpenShortcuts }: FooterBarProps
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {t.installApp}
+            </button>
+          )}
+          {onOpenPresets && (
+            <button
+              type="button"
+              onClick={onOpenPresets}
+              className="transition-colors hover:text-[#CBD2DC]"
+            >
+              {t.navPresets}
             </button>
           )}
           <button

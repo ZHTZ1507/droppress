@@ -148,7 +148,10 @@
 html,
 body,
 #root {
-  min-height: 100%;
+  height: 100%;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
   background-color: var(--bg-canvas);
   background-image:
     radial-gradient(62% 48% at 50% -8%, var(--glow-primary) 0%, transparent 70%),
@@ -489,6 +492,67 @@ body,
 .anim-orbit { animation: dp-orbit-local 4.8s linear infinite; will-change: transform; }
 .anim-orbit-delay { animation: dp-orbit-local 4.8s linear infinite -2.4s; will-change: transform; }
 .anim-pulse-ring { animation: dp-pulse-ring 2.6s ease-in-out infinite; will-change: transform, opacity; }
+
+@keyframes dp-view-enter {
+  0% { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.996); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes dp-drawer-slide {
+  0% { opacity: 0; transform: translate3d(28px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes dp-drag-wave {
+  0% { transform: scale(0.65); opacity: 0.65; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+
+@keyframes dp-gauge-sweep {
+  0% { stroke-dashoffset: 157; }
+  65%, 100% { stroke-dashoffset: 30; }
+}
+
+@keyframes dp-confetti-pop {
+  0% { transform: translate3d(-50%, -50%, 0) scale(0.4); opacity: 1; }
+  75% { opacity: 1; }
+  100% { transform: translate3d(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, 0px)), 0) scale(1); opacity: 0; }
+}
+
+@keyframes dp-celebrate-ring {
+  0% { transform: translate3d(-50%, -50%, 0) scale(0.5); opacity: 0.9; }
+  100% { transform: translate3d(-50%, -50%, 0) scale(2.4); opacity: 0; }
+}
+
+.dp-view-enter {
+  animation: dp-view-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.dp-drawer-enter {
+  animation: dp-drawer-slide 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.dp-drag-wave {
+  animation: dp-drag-wave 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.dp-drag-wave-delay {
+  animation: dp-drag-wave 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite 0.55s;
+  will-change: transform, opacity;
+}
+
+.anim-gauge-arc {
+  animation: dp-gauge-sweep 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.dp-confetti-dot {
+  animation: dp-confetti-pop 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.dp-celebrate-ring {
+  animation: dp-celebrate-ring 750ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
 
 /* Subtle tactical scrollbars */
 ::-webkit-scrollbar {

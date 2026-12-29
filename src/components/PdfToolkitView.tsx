@@ -10,23 +10,44 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatBytes } from '../lib/format';
-import { fmt, type Translations } from '../lib/i18n';
+import { fmt, type SupportedLocale, type Translations } from '../lib/i18n';
 import { buildEditedPdf, inspectPdfPages, type PdfPageItem } from '../lib/pdfEditor';
 import { mergePdfFiles, optimizeSinglePdf } from '../lib/pdfProcessor';
+import { createSamplePdfFile } from '../lib/sampleFiles';
+import { formatSavedBanner } from '../lib/smartRouter';
+import { UX_LOCALES } from '../lib/uxLocales';
+import type { SaveVaultFileInput } from '../lib/vaultDb';
+import type { VaultRecord } from '../lib/vaultModel';
 import { triggerDownload } from '../lib/zipExporter';
+import { AdvancedAccordion } from './AdvancedAccordion';
+import { ToolStepHeader } from './ToolStepHeader';
 
 interface PdfToolkitViewProps {
   isPro: boolean;
+  locale?: SupportedLocale;
+  initialFile?: { file: File; token: number } | null;
+  initialMergeFiles?: { files: File[]; token: number } | null;
   t: Translations;
   onOpenProModal: () => void;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
+  onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
 }
 
 type PdfSubMode = 'editor' | 'merge' | 'split';
 
-export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolkitViewProps) {
+export function PdfToolkitView({
+  isPro,
+  locale = 'en',
+  initialFile,
+  initialMergeFiles,
+  t,
+  onOpenProModal,
+  onNotify,
+  onSaveToVault,
+}: PdfToolkitViewProps) {
+  const u = UX_LOCALES[locale];
   const [subMode, setSubMode] = useState<PdfSubMode>('editor');
   const [activeFile, setActiveFile] = useState<File | null>(null);
   const [pages, setPages] = useState<PdfPageItem[]>([]);
@@ -43,21 +64,77 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
   const [stampPage, setStampPage] = useState(1);
   const [flatten, setFlatten] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
   const stampInputRef = useRef<HTMLInputElement | null>(null);
   const sigCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
+  const originalVaultIdRef = useRef<string | null>(null);
 
-  const handleLoadPdf = async (file: File) => {
+  const handleLoadPdf = useCallback(
+    async (file: File) => {
+      try {
+        const inspected = await inspectPdfPages(file);
+        setActiveFile(file);
+        setPages(inspected);
+        setSavedBanner(null);
+        onNotify('info', fmt(t.pdfLoadedToast, { name: file.name, n: inspected.length }));
+        if (onSaveToVault) {
+          const rec = await onSaveToVault({
+            file,
+            name: file.name,
+            role: 'original',
+            toolUsed: t.navPdf,
+          });
+          originalVaultIdRef.current = rec?.id ?? null;
+        }
+      } catch (err) {
+        onNotify('error', err instanceof Error ? err.message : t.pdfLoadToExtract);
+      }
+    },
+    [onNotify, onSaveToVault, t.navPdf, t.pdfLoadToExtract, t.pdfLoadedToast]
+  );
+
+  useEffect(() => {
+    if (initialFile?.file) {
+      setSubMode('editor');
+      void handleLoadPdf(initialFile.file);
+    }
+  }, [initialFile?.token, initialFile?.file, handleLoadPdf]);
+
+  useEffect(() => {
+    if (initialMergeFiles?.files?.length) {
+      setSubMode('merge');
+      setMergeFiles(initialMergeFiles.files);
+      setSavedBanner(null);
+    }
+  }, [initialMergeFiles?.token, initialMergeFiles?.files]);
+
+  const handleReset = () => {
+    setActiveFile(null);
+    setPages([]);
+    setMergeFiles([]);
+    setWatermarkText('');
+    setAnnotationText('');
+    setStampDataUrl(null);
+    setSavedBanner(null);
+  };
+
+  const handleTrySample = async () => {
     try {
-      const inspected = await inspectPdfPages(file);
-      setActiveFile(file);
-      setPages(inspected);
-      onNotify('info', fmt(t.pdfLoadedToast, { name: file.name, n: inspected.length }));
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : t.pdfLoadToExtract);
+      const sample1 = await createSamplePdfFile();
+      if (subMode === 'merge') {
+        const sample2 = new File([sample1], 'sample-appendix.pdf', { type: 'application/pdf' });
+        setMergeFiles([sample1, sample2]);
+        setSavedBanner(null);
+        onNotify('success', `${sample1.name} + ${sample2.name}`);
+      } else {
+        await handleLoadPdf(sample1);
+      }
+    } catch {
+      onNotify('error', t.pdfLoadToExtract);
     }
   };
 
@@ -135,7 +212,20 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
       });
       triggerDownload(out.url, out.filename);
       window.setTimeout(() => URL.revokeObjectURL(out.url), 10000);
+      setSavedBanner(
+        formatSavedBanner(activeFile.size, out.size, u.savedBannerTemplate, formatBytes).text
+      );
       onNotify('success', `${out.filename} (${formatBytes(out.size)})`);
+      if (onSaveToVault) {
+        void onSaveToVault({
+          file: out.blob,
+          name: out.filename,
+          role: 'enhanced',
+          toolUsed: t.navPdf,
+          originalSize: activeFile.size,
+          pairedId: originalVaultIdRef.current ?? undefined,
+        });
+      }
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'PDF export failed.');
     } finally {
@@ -154,10 +244,23 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
     }
     setBusy(true);
     try {
+      const totalBefore = mergeFiles.reduce((sum, f) => sum + f.size, 0);
       const out = await mergePdfFiles(mergeFiles, isPro && flatten);
       triggerDownload(out.url, out.filename);
       window.setTimeout(() => URL.revokeObjectURL(out.url), 10000);
+      setSavedBanner(
+        formatSavedBanner(totalBefore, out.size, u.savedBannerTemplate, formatBytes).text
+      );
       onNotify('success', fmt(t.pdfMergedToast, { n: mergeFiles.length, size: formatBytes(out.size) }));
+      if (onSaveToVault) {
+        void onSaveToVault({
+          file: out.blob,
+          name: out.filename,
+          role: 'enhanced',
+          toolUsed: t.navPdf,
+          originalSize: totalBefore,
+        });
+      }
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : t.toastMergeFailed);
     } finally {
@@ -176,7 +279,20 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
       });
       triggerDownload(out.url, out.filename);
       window.setTimeout(() => URL.revokeObjectURL(out.url), 10000);
+      setSavedBanner(
+        formatSavedBanner(activeFile.size, out.size, u.savedBannerTemplate, formatBytes).text
+      );
       onNotify('success', fmt(t.pdfSplitSavedToast, { size: formatBytes(out.size) }));
+      if (onSaveToVault) {
+        void onSaveToVault({
+          file: out.blob,
+          name: out.filename,
+          role: 'enhanced',
+          toolUsed: t.navPdf,
+          originalSize: activeFile.size,
+          pairedId: originalVaultIdRef.current ?? undefined,
+        });
+      }
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : t.toastProcessingFailed);
     } finally {
@@ -184,7 +300,6 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
     }
   };
 
-  // Signature pad pointer handlers
   const startDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = sigCanvasRef.current;
     if (!canvas) return;
@@ -229,42 +344,45 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
     setStampDataUrl(null);
   };
 
-  return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
-      <div className="mx-auto w-full max-w-5xl space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
-          <div>
-            <h1 className="font-display text-[22px] font-semibold tracking-tight text-[#EEF0F4]">
-              {t.pdfTitle}
-            </h1>
-            <p className="mt-1 text-[13.5px] text-[#98A2B3]">{t.pdfSub}</p>
-          </div>
+  const hasLoadedContent = subMode === 'merge' ? mergeFiles.length > 0 : Boolean(activeFile);
+  const activeStep: 1 | 2 | 3 = savedBanner ? 3 : hasLoadedContent ? 2 : 1;
 
-          <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
-            {(
-              [
-                { id: 'editor', label: t.pdfEditor },
-                { id: 'merge', label: t.mergePdfs },
-                { id: 'split', label: t.pdfSplitRangeTab },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSubMode(tab.id)}
-                className={`h-8 whitespace-nowrap rounded-md px-3 text-[12.5px] font-medium transition-colors ${
-                  subMode === tab.id
-                    ? 'bg-[#1D222B] text-[#EEF0F4]'
-                    : 'text-[#8B95A7] hover:text-[#CBD2DC]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+  return (
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-4 pb-20 sm:p-7 lg:pb-8">
+      <div className="mx-auto w-full max-w-5xl space-y-6">
+        <ToolStepHeader
+          title={t.pdfTitle}
+          subtitle={t.pdfSub}
+          locale={locale}
+          activeStep={activeStep}
+          onTrySample={() => void handleTrySample()}
+          onReset={hasLoadedContent ? handleReset : undefined}
+          savedBanner={savedBanner}
+        />
+
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#12151A] p-1">
+          {(
+            [
+              { id: 'editor', label: t.pdfEditor },
+              { id: 'merge', label: t.mergePdfs },
+              { id: 'split', label: t.pdfSplitRangeTab },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubMode(tab.id)}
+              className={`min-h-[44px] flex-1 whitespace-nowrap rounded-lg px-3 text-[12.5px] font-medium transition-colors sm:min-h-[36px] sm:flex-none ${
+                subMode === tab.id
+                  ? 'bg-[#1D222B] text-[#EEF0F4]'
+                  : 'text-[#8B95A7] hover:text-[#CBD2DC]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        {/* Hidden inputs */}
         <input
           ref={fileInputRef}
           type="file"
@@ -272,7 +390,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
           className="sr-only"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) handleLoadPdf(f);
+            if (f) void handleLoadPdf(f);
             e.target.value = '';
           }}
         />
@@ -285,6 +403,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
           onChange={(e) => {
             if (e.target.files?.length) {
               setMergeFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
+              setSavedBanner(null);
             }
             e.target.value = '';
           }}
@@ -311,11 +430,11 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
               <div className="text-[13px] text-[#98A2B3]">
                 {fmt(t.pdfQueuedSummary, { n: mergeFiles.length })} {!isPro && `· ${t.pdfFreeLimitHint}`}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => mergeInputRef.current?.click()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#171B22] px-3.5 text-[12.5px] font-medium text-[#EEF0F4] hover:border-white/[0.24]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171B22] px-3.5 text-[12.5px] font-medium text-[#EEF0F4] hover:border-white/[0.24] sm:min-h-[38px]"
                 >
                   <FilePlus2 className="h-4 w-4" aria-hidden="true" />
                   {t.pdfAddPdfs}
@@ -324,23 +443,28 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                   type="button"
                   disabled={busy || mergeFiles.length < 2}
                   onClick={handleRunMerge}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#3B82F6] px-4 text-[12.5px] font-semibold text-white hover:bg-[#60A5FA] disabled:opacity-40"
+                  className="dp-accent-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold disabled:opacity-40 sm:min-h-[38px]"
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
-                  {t.mergePdfs}
+                  {u.downloadResult}
                 </button>
               </div>
             </div>
 
             {mergeFiles.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => mergeInputRef.current?.click()}
-                className="flex w-full flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.12] py-14 text-center text-[#8B95A7] hover:border-white/[0.25] hover:text-[#CBD2DC]"
-              >
-                <Upload className="mb-2.5 h-6 w-6" aria-hidden="true" />
-                <span className="text-[14px] font-medium">{t.pdfChooseToMerge}</span>
-              </button>
+              <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-white/[0.12] py-12 text-center">
+                <Upload className="h-6 w-6 text-[#8B95A7]" aria-hidden="true" />
+                <span className="text-[14px] font-medium text-[#CBD2DC]">{t.pdfChooseToMerge}</span>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => mergeInputRef.current?.click()}
+                    className="dp-accent-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-[13px] font-semibold"
+                  >
+                    {t.pdfAddPdfs}
+                  </button>
+                </div>
+              </div>
             ) : (
               <ul className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#0B0D10]">
                 {mergeFiles.map((f, idx) => (
@@ -352,7 +476,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                         type="button"
                         aria-label={`Remove ${f.name}`}
                         onClick={() => setMergeFiles((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-[#7D8798] hover:text-[#F87171]"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded text-[#7D8798] hover:text-[#F87171]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -371,7 +495,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#171B22] px-3.5 text-[12.5px] font-medium text-[#EEF0F4]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171B22] px-3.5 text-[12.5px] font-medium text-[#EEF0F4] sm:min-h-[38px]"
               >
                 <FileText className="h-4 w-4 text-[#60A5FA]" aria-hidden="true" />
                 {activeFile ? activeFile.name : t.pdfSelectPdf}
@@ -382,16 +506,16 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                 onChange={(e) => setSplitRange(e.target.value)}
                 placeholder="1-3, 5"
                 aria-label={t.pageRange}
-                className="font-mono-num h-9 w-40 rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[13px] text-[#EEF0F4] focus:border-[#3B82F6] focus:outline-none"
+                className="font-mono-num h-10 w-40 rounded-lg border border-white/[0.1] bg-[#0B0D10] px-3 text-[13px] text-[#EEF0F4] focus:border-[#3B82F6] focus:outline-none"
               />
               <button
                 type="button"
                 disabled={!activeFile || busy}
                 onClick={handleRunSplit}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#3B82F6] px-4 text-[12.5px] font-semibold text-white hover:bg-[#60A5FA] disabled:opacity-40"
+                className="dp-accent-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold disabled:opacity-40 sm:min-h-[38px]"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                {t.pdfExtractPages}
+                {u.downloadResult}
               </button>
             </div>
             <p className="text-[12.5px] text-[#7D8798]">
@@ -402,22 +526,26 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
 
         {/* VISUAL PDF EDITOR MODE */}
         {subMode === 'editor' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_328px]">
             <div className="space-y-4">
               {!activeFile ? (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex min-h-[300px] w-full flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.13] bg-[#12151A] px-6 text-center transition-colors hover:border-white/[0.24]"
-                >
+                <div className="flex min-h-[280px] w-full flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.13] bg-[#12151A] px-6 py-10 text-center">
                   <FileText className="mb-3 h-7 w-7 text-[#60A5FA]" aria-hidden="true" />
                   <span className="font-display text-[17px] font-semibold text-[#EEF0F4]">
                     {t.pdfOpenToEdit}
                   </span>
-                  <span className="mt-1 text-[13px] text-[#8B95A7]">
-                    {t.pdfOpenToEditSub}
-                  </span>
-                </button>
+                  <span className="mt-1 text-[13px] text-[#8B95A7]">{t.pdfOpenToEditSub}</span>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="dp-accent-btn inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 text-[13px] font-semibold"
+                    >
+                      <Upload className="h-4 w-4" aria-hidden="true" />
+                      {t.pdfSelectPdf}
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -429,7 +557,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                       <button
                         type="button"
                         onClick={rotateAllPages}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#171B22] px-3 text-[12px] font-medium text-[#CBD2DC] hover:text-[#EEF0F4]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#171B22] px-3 text-[12px] font-medium text-[#CBD2DC] hover:text-[#EEF0F4] sm:min-h-[34px]"
                       >
                         <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
                         {t.pdfRotateAll}
@@ -437,7 +565,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex h-8 items-center rounded-md border border-white/[0.1] px-3 text-[12px] text-[#98A2B3] hover:text-[#EEF0F4]"
+                        className="inline-flex min-h-[44px] items-center rounded-lg border border-white/[0.1] px-3 text-[12px] text-[#98A2B3] hover:text-[#EEF0F4] sm:min-h-[34px]"
                       >
                         {t.pdfReplace}
                       </button>
@@ -468,7 +596,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                             onClick={() => movePage(idx, idx - 1)}
                             disabled={idx === 0}
                             aria-label={`Move page ${idx + 1} left`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] disabled:opacity-30"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] disabled:opacity-30"
                           >
                             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -476,7 +604,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                             type="button"
                             onClick={() => rotatePage(idx)}
                             aria-label={`Rotate page ${idx + 1}`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-[#93C5FD] hover:bg-white/[0.06]"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded text-[#93C5FD] hover:bg-white/[0.06]"
                           >
                             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -484,7 +612,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                             type="button"
                             onClick={() => deletePage(idx)}
                             aria-label={`Delete page ${idx + 1}`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] hover:text-[#F87171]"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] hover:text-[#F87171]"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -493,7 +621,7 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
                             onClick={() => movePage(idx, idx + 1)}
                             disabled={idx === pages.length - 1}
                             aria-label={`Move page ${idx + 1} right`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] disabled:opacity-30"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] disabled:opacity-30"
                           >
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -505,174 +633,178 @@ export function PdfToolkitView({ isPro, t, onOpenProModal, onNotify }: PdfToolki
               )}
             </div>
 
-            {/* Editor side inspector */}
+            {/* Editor side inspector — simple Primary Action + Advanced Options */}
             <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#12151A] p-4">
-              {/* Watermark */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="font-medium text-[#EEF0F4]">{t.addWatermark}</span>
-                  {!isPro && <Lock className="h-3 w-3 text-[#7D8798]" aria-hidden="true" />}
-                </div>
-                <input
-                  type="text"
-                  disabled={!isPro}
-                  placeholder={t.pdfWatermarkPlaceholder}
-                  value={watermarkText}
-                  onChange={(e) => setWatermarkText(e.target.value)}
-                  className="h-9 w-full rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[12.5px] text-[#EEF0F4] placeholder-[#5B6474] disabled:opacity-55"
-                />
-                <input
-                  type="range"
-                  min={0.08}
-                  max={0.55}
-                  step={0.02}
-                  disabled={!isPro}
-                  value={watermarkOpacity}
-                  onChange={(e) => setWatermarkOpacity(Number(e.target.value))}
-                  aria-label={t.addWatermark}
-                  className="dp-slider"
-                />
-              </div>
-
-              <hr className="border-white/[0.07]" />
-
-              {/* Text Annotation */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="font-medium text-[#EEF0F4]">{t.addTextAnnotation}</span>
-                  {!isPro && <Lock className="h-3 w-3 text-[#7D8798]" aria-hidden="true" />}
-                </div>
-                <input
-                  type="text"
-                  disabled={!isPro}
-                  placeholder={t.pdfAnnotationPlaceholder}
-                  value={annotationText}
-                  onChange={(e) => setAnnotationText(e.target.value)}
-                  className="h-9 w-full rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[12.5px] text-[#EEF0F4] placeholder-[#5B6474] disabled:opacity-55"
-                />
-                <div className="grid grid-cols-3 gap-1.5 text-[11.5px]">
-                  <input
-                    type="number"
-                    min={0}
-                    max={Math.max(1, pages.length)}
-                    disabled={!isPro}
-                    value={annotationPage}
-                    onChange={(e) => setAnnotationPage(Number(e.target.value))}
-                    aria-label={t.pdfPageShort}
-                    placeholder={t.pdfPageShort}
-                    className="font-mono-num h-8 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4] disabled:opacity-55"
-                  />
-                  <input
-                    type="number"
-                    disabled={!isPro}
-                    value={annotationX}
-                    onChange={(e) => setAnnotationX(Number(e.target.value))}
-                    aria-label="X"
-                    className="font-mono-num h-8 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4] disabled:opacity-55"
-                  />
-                  <input
-                    type="number"
-                    disabled={!isPro}
-                    value={annotationY}
-                    onChange={(e) => setAnnotationY(Number(e.target.value))}
-                    aria-label="Y"
-                    className="font-mono-num h-8 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4] disabled:opacity-55"
-                  />
-                </div>
-                <input
-                  type="color"
-                  disabled={!isPro}
-                  value={annotationColor}
-                  onChange={(e) => setAnnotationColor(e.target.value)}
-                  aria-label={t.addTextAnnotation}
-                  className="h-7 w-12 cursor-pointer rounded border border-white/[0.1] bg-transparent disabled:opacity-50"
-                />
-              </div>
-
-              <hr className="border-white/[0.07]" />
-
-              {/* Signature Pad / Image Stamp */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="flex items-center gap-1 font-medium text-[#EEF0F4]">
-                    <PenTool className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
-                    {t.addSignature}
-                  </span>
-                  {!isPro && <Lock className="h-3 w-3 text-[#7D8798]" aria-hidden="true" />}
-                </div>
-                <canvas
-                  ref={sigCanvasRef}
-                  width={276}
-                  height={88}
-                  onPointerDown={startDraw}
-                  onPointerMove={moveDraw}
-                  onPointerUp={endDraw}
-                  onPointerLeave={endDraw}
-                  className={`w-full touch-none rounded-md border border-white/[0.12] bg-[#F8FAFC] ${
-                    isPro ? 'cursor-crosshair' : 'pointer-events-none opacity-45'
-                  }`}
-                />
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={!isPro}
-                    onClick={captureSignature}
-                    className="h-7 rounded border border-white/[0.12] bg-[#171B22] px-2.5 text-[11.5px] font-medium text-[#EEF0F4] disabled:opacity-45"
-                  >
-                    {t.pdfUseDrawing}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!isPro}
-                    onClick={() => stampInputRef.current?.click()}
-                    className="h-7 rounded border border-white/[0.12] bg-[#171B22] px-2.5 text-[11.5px] font-medium text-[#CBD2DC] disabled:opacity-45"
-                  >
-                    {t.pdfUploadPng}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!isPro}
-                    onClick={clearSignature}
-                    className="h-7 px-2 text-[11.5px] text-[#8B95A7] hover:text-[#F87171]"
-                  >
-                    {t.clear}
-                  </button>
-                </div>
-                {stampDataUrl && (
-                  <div className="flex items-center justify-between text-[11px] text-[#4ADE80]">
-                    <span>{t.pdfStampReady}</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={Math.max(1, pages.length)}
-                      value={stampPage}
-                      onChange={(e) => setStampPage(Number(e.target.value))}
-                      className="font-mono-num ml-1 h-6 w-12 rounded border border-white/[0.1] bg-[#0B0D10] px-1 text-[#EEF0F4]"
-                    />
-                    <span>)</span>
-                  </div>
-                )}
-              </div>
-
-              <label className="flex items-center justify-between pt-1 text-[12px] text-[#CBD2DC]">
-                <span>{t.pdfFlattenCompress}</span>
-                <input
-                  type="checkbox"
-                  checked={flatten}
-                  onChange={(e) => setFlatten(e.target.checked)}
-                  className="accent-[#3B82F6]"
-                />
-              </label>
+              <button
+                type="button"
+                disabled={!activeFile}
+                onClick={rotateAllPages}
+                className="dp-surface-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border text-[13px] font-medium disabled:opacity-40 sm:min-h-[38px]"
+              >
+                <RotateCw className="h-4 w-4" aria-hidden="true" />
+                {t.pdfRotateAll}
+              </button>
 
               <button
                 type="button"
                 disabled={!activeFile || busy}
                 onClick={handleExportEdited}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#3B82F6] text-[13px] font-semibold text-white transition-colors hover:bg-[#60A5FA] disabled:opacity-40"
+                className="dp-accent-btn inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl text-[13.5px] font-semibold disabled:opacity-40"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                {busy ? t.pdfExporting : t.pdfExportEdited}
+                {busy ? t.pdfExporting : u.downloadResult}
               </button>
+
+              <AdvancedAccordion locale={locale}>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[12px]">
+                    <span className="font-medium text-[#EEF0F4]">{t.addWatermark}</span>
+                    {!isPro && <Lock className="h-3 w-3 text-[#7D8798]" aria-hidden="true" />}
+                  </div>
+                  <input
+                    type="text"
+                    disabled={!isPro}
+                    placeholder={t.pdfWatermarkPlaceholder}
+                    value={watermarkText}
+                    onChange={(e) => setWatermarkText(e.target.value)}
+                    className="h-9 w-full rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[12.5px] text-[#EEF0F4] placeholder-[#5B6474] disabled:opacity-55"
+                  />
+                  <input
+                    type="range"
+                    min={0.08}
+                    max={0.55}
+                    step={0.02}
+                    disabled={!isPro}
+                    value={watermarkOpacity}
+                    onChange={(e) => setWatermarkOpacity(Number(e.target.value))}
+                    aria-label={t.addWatermark}
+                    className="dp-slider"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[12px]">
+                    <span className="font-medium text-[#EEF0F4]">{t.addTextAnnotation}</span>
+                    {!isPro && <Lock className="h-3 w-3 text-[#7D8798]" aria-hidden="true" />}
+                  </div>
+                  <input
+                    type="text"
+                    disabled={!isPro}
+                    placeholder={t.pdfAnnotationPlaceholder}
+                    value={annotationText}
+                    onChange={(e) => setAnnotationText(e.target.value)}
+                    className="h-9 w-full rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[12.5px] text-[#EEF0F4] placeholder-[#5B6474] disabled:opacity-55"
+                  />
+                  <div className="grid grid-cols-3 gap-1.5 text-[11.5px]">
+                    <input
+                      type="number"
+                      min={0}
+                      max={Math.max(1, pages.length)}
+                      disabled={!isPro}
+                      value={annotationPage}
+                      onChange={(e) => setAnnotationPage(Number(e.target.value))}
+                      aria-label={t.pdfPageShort}
+                      placeholder={t.pdfPageShort}
+                      className="font-mono-num h-8 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4] disabled:opacity-55"
+                    />
+                    <input
+                      type="number"
+                      disabled={!isPro}
+                      value={annotationX}
+                      onChange={(e) => setAnnotationX(Number(e.target.value))}
+                      aria-label="X"
+                      className="font-mono-num h-8 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4] disabled:opacity-55"
+                    />
+                    <input
+                      type="number"
+                      disabled={!isPro}
+                      value={annotationY}
+                      onChange={(e) => setAnnotationY(Number(e.target.value))}
+                      aria-label="Y"
+                      className="font-mono-num h-8 rounded border border-white/[0.1] bg-[#0B0D10] px-2 text-[#EEF0F4] disabled:opacity-55"
+                    />
+                  </div>
+                  <input
+                    type="color"
+                    disabled={!isPro}
+                    value={annotationColor}
+                    onChange={(e) => setAnnotationColor(e.target.value)}
+                    aria-label={t.addTextAnnotation}
+                    className="h-7 w-12 cursor-pointer rounded border border-white/[0.1] bg-transparent disabled:opacity-50"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[12px]">
+                    <span className="flex items-center gap-1 font-medium text-[#EEF0F4]">
+                      <PenTool className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
+                      {t.addSignature}
+                    </span>
+                    {!isPro && <Lock className="h-3 w-3 text-[#7D8798]" aria-hidden="true" />}
+                  </div>
+                  <canvas
+                    ref={sigCanvasRef}
+                    width={276}
+                    height={88}
+                    onPointerDown={startDraw}
+                    onPointerMove={moveDraw}
+                    onPointerUp={endDraw}
+                    onPointerLeave={endDraw}
+                    className={`w-full touch-none rounded-md border border-white/[0.12] bg-[#F8FAFC] ${
+                      isPro ? 'cursor-crosshair' : 'pointer-events-none opacity-45'
+                    }`}
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!isPro}
+                      onClick={captureSignature}
+                      className="h-8 rounded border border-white/[0.12] bg-[#171B22] px-2.5 text-[11.5px] font-medium text-[#EEF0F4] disabled:opacity-45"
+                    >
+                      {t.pdfUseDrawing}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isPro}
+                      onClick={() => stampInputRef.current?.click()}
+                      className="h-8 rounded border border-white/[0.12] bg-[#171B22] px-2.5 text-[11.5px] font-medium text-[#CBD2DC] disabled:opacity-45"
+                    >
+                      {t.pdfUploadPng}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isPro}
+                      onClick={clearSignature}
+                      className="h-8 px-2 text-[11.5px] text-[#8B95A7] hover:text-[#F87171]"
+                    >
+                      {t.clear}
+                    </button>
+                  </div>
+                  {stampDataUrl && (
+                    <div className="flex items-center justify-between text-[11px] text-[#4ADE80]">
+                      <span>{t.pdfStampReady}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={Math.max(1, pages.length)}
+                        value={stampPage}
+                        onChange={(e) => setStampPage(Number(e.target.value))}
+                        className="font-mono-num ml-1 h-6 w-12 rounded border border-white/[0.1] bg-[#0B0D10] px-1 text-[#EEF0F4]"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <label className="flex items-center justify-between pt-1 text-[12px] text-[#CBD2DC]">
+                  <span>{t.pdfFlattenCompress}</span>
+                  <input
+                    type="checkbox"
+                    checked={flatten}
+                    onChange={(e) => setFlatten(e.target.checked)}
+                    className="accent-[#3B82F6]"
+                  />
+                </label>
+              </AdvancedAccordion>
             </div>
           </div>
         )}

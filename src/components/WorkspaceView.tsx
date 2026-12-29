@@ -89,7 +89,7 @@ const DEFAULT_CARDS: KanbanCard[] = [
   {
     id: 'k-1',
     column: 'backlog',
-    title: 'Audit EXIF GPS strip speed',
+    title: 'Test photo privacy cleaner',
     priority: 'medium',
     dueDate: '2026-06-15',
     checklist: [{ id: 'c1', text: 'Test JPEG & WebP', done: true }],
@@ -314,7 +314,7 @@ export function WorkspaceView({ locale = 'en', onNotify }: WorkspaceViewProps) {
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
@@ -336,7 +336,7 @@ export function WorkspaceView({ locale = 'en', onNotify }: WorkspaceViewProps) {
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium transition-colors ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 text-[12px] font-medium transition-colors sm:min-h-[32px] ${
                   tab === id ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
                 }`}
               >

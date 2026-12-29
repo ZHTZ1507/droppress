@@ -20,12 +20,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatBytes } from '../lib/format';
 import { TRANSLATIONS, fmt, type SupportedLocale } from '../lib/i18n';
 import { buildSelfContainedHtmlBundle, type EmbeddedBundleItem } from '../lib/linkCodec';
+import { createSamplePhotoFile } from '../lib/sampleFiles';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
+import { UX_LOCALES } from '../lib/uxLocales';
+import type { SaveVaultFileInput } from '../lib/vaultDb';
+import type { VaultRecord } from '../lib/vaultModel';
 import { triggerDownload } from '../lib/zipExporter';
+import { AdvancedAccordion } from './AdvancedAccordion';
+import { ToolStepHeader } from './ToolStepHeader';
 
 interface PhotoStudioViewProps {
   locale?: SupportedLocale;
+  initialFile?: { file: File; token: number } | null;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
+  onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
 }
 
 type StudioTab = 'editor' | 'bundle';
@@ -84,10 +92,12 @@ function makeLayerId(): string {
   return `lyr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProps) {
+export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveToVault }: PhotoStudioViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const t = TRANSLATIONS[locale];
+  const u = UX_LOCALES[locale];
   const [tab, setTab] = useState<StudioTab>('editor');
+  const [hasExported, setHasExported] = useState(false);
 
   // Canvas & layers state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -184,6 +194,13 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
     img.src = seedCanvas.toDataURL('image/png');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleAddImageLayerRef = useRef<(file: File) => void>(() => {});
+  useEffect(() => {
+    if (!initialFile) return;
+    setTab('editor');
+    handleAddImageLayerRef.current(initialFile.file);
+  }, [initialFile]);
 
   // Re-render composite HTML5 Canvas
   const renderComposite = useCallback(() => {
@@ -347,6 +364,24 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
     };
     reader.readAsDataURL(file);
   };
+  handleAddImageLayerRef.current = handleAddImageLayer;
+
+  const handleTrySamplePhoto = async () => {
+    try {
+      const sample = await createSamplePhotoFile();
+      handleAddImageLayer(sample);
+    } catch {
+      onNotify('error', s.toastSamplePhotoErr);
+    }
+  };
+
+  const handleResetWorkspace = () => {
+    setFilters(DEFAULT_FILTERS);
+    setStrokes([]);
+    setBrushMode(false);
+    setBundleItems([]);
+    setHasExported(false);
+  };
 
   const handleAddTextLayer = () => {
     const id = makeLayerId();
@@ -376,8 +411,9 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
     canvas.toBlob(
       (blob) => {
         if (!blob) return;
+        const filename = mime === 'image/png' ? 'droppress-photo.png' : 'droppress-photo.webp';
         const url = URL.createObjectURL(blob);
-        triggerDownload(url, mime === 'image/png' ? 'droppress-photo.png' : 'droppress-photo.webp');
+        triggerDownload(url, filename);
         window.setTimeout(() => URL.revokeObjectURL(url), 8000);
         onNotify(
           'success',
@@ -386,6 +422,15 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
             size: formatBytes(blob.size),
           })
         );
+        setHasExported(true);
+        if (onSaveToVault) {
+          void onSaveToVault({
+            file: blob,
+            name: filename,
+            role: 'enhanced',
+            toolUsed: t.navPhoto,
+          });
+        }
       },
       mime,
       0.92
@@ -422,6 +467,14 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
     triggerDownload(url, 'droppress-offline-bundle.html');
     window.setTimeout(() => URL.revokeObjectURL(url), 8000);
     onNotify('success', fmt(s.photoToastExportHtmlOk, { size: formatBytes(blob.size) }));
+    if (onSaveToVault) {
+      void onSaveToVault({
+        file: blob,
+        name: 'droppress-offline-bundle.html',
+        role: 'enhanced',
+        toolUsed: t.navPhoto,
+      });
+    }
   };
 
   const handleExportZipBundle = async () => {
@@ -443,12 +496,20 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
     triggerDownload(url, 'droppress-bundle.zip');
     window.setTimeout(() => URL.revokeObjectURL(url), 8000);
     onNotify('success', fmt(s.photoToastExportZipOk, { size: formatBytes(blob.size) }));
+    if (onSaveToVault) {
+      void onSaveToVault({
+        file: blob,
+        name: 'droppress-bundle.zip',
+        role: 'enhanced',
+        toolUsed: t.navPhoto,
+      });
+    }
   };
 
   const selectedLayer = layers.find((l) => l.id === selectedLayerId) || null;
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
       <input
         ref={fileInputRef}
         type="file"
@@ -472,20 +533,21 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
       />
 
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
-          <div>
-            <h1 className="font-display text-[22px] font-semibold tracking-tight text-[#EEF0F4]">
-              {s.photoTitle}
-            </h1>
-            <p className="mt-1 text-[13px] text-[#98A2B3]">
-              {s.photoSub}
-            </p>
-          </div>
+        <ToolStepHeader
+          title={s.photoTitle}
+          subtitle={u.photoSimpleHint}
+          locale={locale}
+          activeStep={hasExported ? 3 : 2}
+          onTrySample={() => void handleTrySamplePhoto()}
+          onReset={handleResetWorkspace}
+        />
+
+        <div className="flex items-center justify-end">
           <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
             <button
               type="button"
               onClick={() => setTab('editor')}
-              className={`h-8 rounded-md px-3 text-[12px] font-medium transition-colors ${
+              className={`min-h-[44px] rounded-md px-3 text-[12px] font-medium transition-colors sm:min-h-[32px] ${
                 tab === 'editor' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >
@@ -494,7 +556,7 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
             <button
               type="button"
               onClick={() => setTab('bundle')}
-              className={`h-8 rounded-md px-3 text-[12px] font-medium transition-colors ${
+              className={`min-h-[44px] rounded-md px-3 text-[12px] font-medium transition-colors sm:min-h-[32px] ${
                 tab === 'bundle' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >
@@ -611,111 +673,109 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
               </div>
             </div>
 
-            {/* Right Inspector: Layers + Filters + Export */}
+            {/* Right Inspector: Progressive Disclosure (Sizes + Text + Filters + Layers + Export) */}
             <aside className="flex flex-col gap-4 rounded-2xl border border-white/[0.09] bg-[#12151A] p-4">
-              {/* Layer Stack */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#EEF0F4]">
-                    <Layers className="h-3.5 w-3.5 text-[#60A5FA]" /> {fmt(s.photoLayersCount, { n: layers.length })}
-                  </span>
-                </div>
-                <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
-                  {[...layers].reverse().map((lyr) => {
-                    const active = lyr.id === selectedLayerId;
-                    return (
-                      <div
-                        key={lyr.id}
-                        onClick={() => setSelectedLayerId(lyr.id)}
-                        className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-[12px] ${
-                          active
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[#EEF0F4]'
-                            : 'border-white/[0.07] bg-[#0B0D10] text-[#98A2B3]'
-                        }`}
-                      >
-                        <span className="truncate font-medium">{lyr.name}</span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            aria-label={`${lyr.name} · ${s.photoSelected.split(' ')[0] || lyr.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setLayers((prev) =>
-                                prev.map((x) => (x.id === lyr.id ? { ...x, visible: !x.visible } : x))
-                              );
-                            }}
-                            className="p-1 hover:text-[#EEF0F4]"
-                          >
-                            {lyr.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={s.designRemoveEl}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setLayers((prev) => prev.filter((x) => x.id !== lyr.id));
-                            }}
-                            className="p-1 hover:text-[#F87171]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Selected Layer Props */}
-              {selectedLayer && (
-                <div className="space-y-2.5 rounded-xl border border-white/[0.07] bg-[#0B0D10] p-3">
+              {selectedLayer && selectedLayer.kind === 'text' && (
+                <div className="space-y-2 rounded-xl border border-white/[0.07] bg-[#0B0D10] p-3">
                   <div className="text-[11.5px] font-semibold text-[#CBD2DC]">
                     {fmt(s.photoSelected, { name: selectedLayer.name })}
                   </div>
-                  {selectedLayer.kind === 'text' && (
-                    <div className="space-y-2">
-                      <input
-                        type="text"
-                        value={selectedLayer.text}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setLayers((prev) =>
-                            prev.map((x) => (x.id === selectedLayer.id ? { ...x, text: val } : x))
-                          );
-                        }}
-                        className="h-8 w-full rounded-md border border-white/[0.1] bg-[#12151A] px-2.5 text-[12px] text-[#EEF0F4]"
-                      />
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="color"
-                          value={selectedLayer.color}
-                          onChange={(e) => {
-                            const c = e.target.value;
-                            setLayers((prev) =>
-                              prev.map((x) => (x.id === selectedLayer.id ? { ...x, color: c } : x))
-                            );
-                          }}
-                          className="h-7 w-9 rounded bg-transparent"
-                        />
-                        <input
-                          type="range"
-                          min={16}
-                          max={120}
-                          value={selectedLayer.fontSize}
-                          onChange={(e) => {
-                            const fs = Number(e.target.value);
-                            setLayers((prev) =>
-                              prev.map((x) => (x.id === selectedLayer.id ? { ...x, fontSize: fs } : x))
-                            );
-                          }}
-                          className="dp-slider flex-1"
-                        />
-                        <span className="font-mono-num text-[11px] text-[#98A2B3]">
-                          {selectedLayer.fontSize}px
-                        </span>
-                      </div>
-                    </div>
-                  )}
+                  <input
+                    type="text"
+                    value={selectedLayer.text}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setLayers((prev) =>
+                        prev.map((x) => (x.id === selectedLayer.id ? { ...x, text: val } : x))
+                      );
+                    }}
+                    className="h-9 w-full rounded-md border border-white/[0.1] bg-[#12151A] px-2.5 text-[12.5px] text-[#EEF0F4]"
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={selectedLayer.color}
+                      onChange={(e) => {
+                        const c = e.target.value;
+                        setLayers((prev) =>
+                          prev.map((x) => (x.id === selectedLayer.id ? { ...x, color: c } : x))
+                        );
+                      }}
+                      className="h-7 w-9 rounded bg-transparent"
+                    />
+                    <input
+                      type="range"
+                      min={16}
+                      max={120}
+                      value={selectedLayer.fontSize}
+                      onChange={(e) => {
+                        const fs = Number(e.target.value);
+                        setLayers((prev) =>
+                          prev.map((x) => (x.id === selectedLayer.id ? { ...x, fontSize: fs } : x))
+                        );
+                      }}
+                      className="dp-slider flex-1"
+                    />
+                    <span className="font-mono-num text-[11px] text-[#98A2B3]">
+                      {selectedLayer.fontSize}px
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <AdvancedAccordion locale={locale}>
+                {/* Layer Stack */}
+                <div className="space-y-2">
+                  <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#EEF0F4]">
+                    <Layers className="h-3.5 w-3.5 text-[#60A5FA]" /> {fmt(s.photoLayersCount, { n: layers.length })}
+                  </span>
+                  <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                    {[...layers].reverse().map((lyr) => {
+                      const active = lyr.id === selectedLayerId;
+                      return (
+                        <div
+                          key={lyr.id}
+                          onClick={() => setSelectedLayerId(lyr.id)}
+                          className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-[12px] ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[#EEF0F4]'
+                              : 'border-white/[0.07] bg-[#0B0D10] text-[#98A2B3]'
+                          }`}
+                        >
+                          <span className="truncate font-medium">{lyr.name}</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label="Toggle layer visibility"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLayers((prev) =>
+                                  prev.map((x) => (x.id === lyr.id ? { ...x, visible: !x.visible } : x))
+                                );
+                              }}
+                              className="p-1 hover:text-[#EEF0F4]"
+                            >
+                              {lyr.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Delete layer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLayers((prev) => prev.filter((x) => x.id !== lyr.id));
+                              }}
+                              className="p-1 hover:text-[#F87171]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {selectedLayer && (
                   <label className="block space-y-1 text-[11px] text-[#98A2B3]">
                     <div className="flex justify-between">
                       <span>{s.photoLayerOpacity}</span>
@@ -735,65 +795,65 @@ export function PhotoStudioView({ locale = 'en', onNotify }: PhotoStudioViewProp
                       className="dp-slider"
                     />
                   </label>
-                </div>
-              )}
+                )}
 
-              {/* Global Filter Sliders */}
-              <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="font-semibold text-[#EEF0F4]">{s.photoCanvasFilters}</span>
-                  <button
-                    type="button"
-                    onClick={() => setFilters(DEFAULT_FILTERS)}
-                    className="inline-flex items-center gap-1 text-[11px] text-[#8B95A7] hover:text-[#EEF0F4]"
-                  >
-                    <RotateCcw className="h-3 w-3" /> {t.reset}
-                  </button>
-                </div>
+                {/* Global Filter Sliders */}
+                <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
+                  <div className="flex items-center justify-between text-[12px]">
+                    <span className="font-semibold text-[#EEF0F4]">{s.photoCanvasFilters}</span>
+                    <button
+                      type="button"
+                      onClick={() => setFilters(DEFAULT_FILTERS)}
+                      className="inline-flex items-center gap-1 text-[11px] text-[#8B95A7] hover:text-[#EEF0F4]"
+                    >
+                      <RotateCcw className="h-3 w-3" /> {t.reset}
+                    </button>
+                  </div>
 
-                {(
-                  [
-                    ['brightness', s.photoBrightness, 40, 180, '%'],
-                    ['contrast', s.photoContrast, 50, 180, '%'],
-                    ['saturate', s.photoSaturation, 0, 200, '%'],
-                    ['blur', s.photoBlur, 0, 12, 'px'],
-                    ['grayscale', s.photoGrayscale, 0, 100, '%'],
-                  ] as const
-                ).map(([key, label, min, max, unit]) => (
-                  <label key={key} className="block space-y-1 text-[11.5px] text-[#98A2B3]">
-                    <div className="flex justify-between">
-                      <span>{label}</span>
-                      <span className="font-mono-num text-[#EEF0F4]">
-                        {filters[key]}
-                        {unit}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      value={filters[key]}
-                      onChange={(e) =>
-                        setFilters((prev) => ({ ...prev, [key]: Number(e.target.value) }))
-                      }
-                      className="dp-slider"
-                    />
-                  </label>
-                ))}
-              </div>
+                  {(
+                    [
+                      ['brightness', s.photoBrightness, 40, 180, '%'],
+                      ['contrast', s.photoContrast, 50, 180, '%'],
+                      ['saturate', s.photoSaturation, 0, 200, '%'],
+                      ['blur', s.photoBlur, 0, 12, 'px'],
+                      ['grayscale', s.photoGrayscale, 0, 100, '%'],
+                    ] as const
+                  ).map(([key, label, min, max, unit]) => (
+                    <label key={key} className="block space-y-1 text-[11.5px] text-[#98A2B3]">
+                      <div className="flex justify-between">
+                        <span>{label}</span>
+                        <span className="font-mono-num text-[#EEF0F4]">
+                          {filters[key]}
+                          {unit}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        value={filters[key]}
+                        onChange={(e) =>
+                          setFilters((prev) => ({ ...prev, [key]: Number(e.target.value) }))
+                        }
+                        className="dp-slider"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </AdvancedAccordion>
 
               <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => handleExportPhoto('image/png')}
-                  className="dp-accent-btn inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold"
+                  className="dp-accent-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold sm:min-h-[38px]"
                 >
                   <Download className="h-3.5 w-3.5" /> {s.photoExportPng}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleExportPhoto('image/webp')}
-                  className="dp-surface-btn inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border text-[12px] font-medium"
+                  className="dp-surface-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border text-[12.5px] font-medium sm:min-h-[38px]"
                 >
                   <Download className="h-3.5 w-3.5" /> {s.photoExportWebp}
                 </button>

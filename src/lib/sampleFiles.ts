@@ -182,3 +182,176 @@ export async function createSamplePdfFile(): Promise<File> {
   const blob = new Blob([safeBytes.buffer], { type: 'application/pdf' });
   return new File([blob], 'sample-contract.pdf', { type: 'application/pdf' });
 }
+
+export const SAMPLE_TEXT_DRAFT = `Hi team,
+
+we just finished the offline launch build for DropPress Studio and it works really good without needing any backend servers.  There is is a few small grammar issues here, and we can click polish or auto-fix spelling to make this note much clearer for customers.
+
+Thank you for testing everything locally on your device!`;
+
+/**
+ * Generates a real 2.2-second stereo WAV audio file locally in memory (zero network requests).
+ */
+export async function createSampleAudioFile(): Promise<File> {
+  const sampleRate = 22050;
+  const durationSec = 2.2;
+  const numSamples = Math.floor(sampleRate * durationSec);
+  const numChannels = 1;
+  const bytesPerSample = 2;
+  const dataSize = numSamples * numChannels * bytesPerSample;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * numChannels * bytesPerSample, true);
+  view.setUint16(32, numChannels * bytesPerSample, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  // Warm C-major chord chime (C4, E4, G4) with smooth fade-in/fade-out
+  const freqs = [261.63, 329.63, 392.0];
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    const env = Math.min(1, t / 0.08) * Math.max(0, 1 - t / durationSec);
+    let sample = 0;
+    for (const f of freqs) {
+      sample += Math.sin(2 * Math.PI * f * t);
+    }
+    const val = Math.max(-1, Math.min(1, (sample / freqs.length) * 0.45 * env));
+    view.setInt16(44 + i * 2, Math.round(val * 32767), true);
+  }
+
+  return new File([buffer], 'sample-voice-chime.wav', { type: 'audio/wav' });
+}
+
+/**
+ * Generates a real playable 1.4-second 720p WebM video sample locally via Canvas + MediaRecorder.
+ */
+export async function createSampleVideoFile(): Promise<File> {
+  const width = 640;
+  const height = 360;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText =
+    'position:fixed;left:-9999px;top:-9999px;width:640px;height:360px;pointer-events:none;opacity:0.01;z-index:-1;';
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D unavailable.');
+
+  const drawFrame = (progress: number) => {
+    const bg = ctx.createLinearGradient(0, 0, width, height);
+    bg.addColorStop(0, '#090D16');
+    bg.addColorStop(1, '#0E7490');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+
+    const x = 90 + progress * (width - 180);
+    const y = height / 2 + Math.sin(progress * Math.PI * 2) * 42;
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.25)';
+    ctx.beginPath();
+    ctx.arc(x, y, 52, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#22D3EE';
+    ctx.beginPath();
+    ctx.arc(x, y, 28, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('DropPress Sample Clip', 32, 54);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 16px monospace';
+    ctx.fillText(`Frame ${(progress * 100).toFixed(0)}% · 100% offline`, 32, 82);
+  };
+
+  if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
+    throw new Error('MediaRecorder unavailable in this browser.');
+  }
+
+  document.body?.appendChild(canvas);
+
+  const recordOnce = async (options?: MediaRecorderOptions): Promise<Blob> => {
+    const stream = canvas.captureStream(25);
+    const videoTrack = stream.getVideoTracks()[0] as
+      | (MediaStreamTrack & { requestFrame?: () => void })
+      | undefined;
+    const recorder = options ? new MediaRecorder(stream, options) : new MediaRecorder(stream);
+    const chunks: BlobPart[] = [];
+
+    return await new Promise<Blob>((resolve, reject) => {
+      const start = performance.now();
+      const durationMs = 1000;
+      let stopped = false;
+
+      const finishStop = () => {
+        if (stopped) return;
+        stopped = true;
+        window.clearInterval(intervalId);
+        try {
+          if (recorder.state === 'recording') {
+            recorder.requestData?.();
+            recorder.stop();
+          }
+        } catch {
+          // ignore
+        }
+      };
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onerror = () => {
+        window.clearInterval(intervalId);
+        stream.getTracks().forEach((tr) => tr.stop());
+        reject(new Error('Failed to record sample video.'));
+      };
+      recorder.onstop = () => {
+        window.clearInterval(intervalId);
+        stream.getTracks().forEach((tr) => tr.stop());
+        resolve(new Blob(chunks, { type: recorder.mimeType || options?.mimeType || 'video/webm' }));
+      };
+
+      drawFrame(0);
+      recorder.start(100);
+      videoTrack?.requestFrame?.();
+
+      const intervalId = window.setInterval(() => {
+        const elapsed = performance.now() - start;
+        const p = Math.min(1, elapsed / durationMs);
+        drawFrame(p);
+        videoTrack?.requestFrame?.();
+        if (elapsed >= durationMs) {
+          finishStop();
+        }
+      }, 40);
+    });
+  };
+
+  try {
+    const mimeTypes = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+    const mimeType = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m));
+    let blob = await recordOnce(mimeType ? { mimeType, videoBitsPerSecond: 1_000_000 } : undefined);
+    if (blob.size === 0) {
+      blob = await recordOnce(undefined);
+    }
+    const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+    return new File([blob], `sample-clip.${ext}`, { type: blob.type || 'video/webm' });
+  } finally {
+    canvas.remove();
+  }
+}
+

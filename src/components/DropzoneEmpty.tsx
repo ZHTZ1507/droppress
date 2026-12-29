@@ -1,45 +1,44 @@
-import { FileUp, Lock } from 'lucide-react';
+import {
+  Eraser,
+  FileText,
+  FileUp,
+  Film,
+  Grid,
+  Image as ImageIcon,
+  Palette,
+} from 'lucide-react';
 import { useRef, type PointerEvent } from 'react';
-import { getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
-import type { Preset } from '../lib/types';
-import { HowItWorksStrip, type TourStep } from './HowItWorksModal';
+import type { SupportedLocale, Translations } from '../lib/i18nTypes';
+import { UX_LOCALES } from '../lib/uxLocales';
+import { HeroShowcase } from './HeroShowcase';
+
+export type QuickStartTask = 'video' | 'bg' | 'photos' | 'pdf' | 'studio' | 'all-tools';
 
 interface DropzoneEmptyProps {
-  presets: Preset[];
-  activePresetId: string | null;
-  isPro: boolean;
   isDragActive: boolean;
   isMac: boolean;
   locale: SupportedLocale;
   t: Translations;
-  onSelectPreset: (preset: Preset) => void;
   onOpenPicker: () => void;
-  onOpenPdfTool: () => void;
-  onOpenProModal: () => void;
-  onOpenTour: (step: TourStep) => void;
+  onQuickStart: (task: QuickStartTask) => void;
   onTrySamplePhoto: () => void;
+  onTrySampleVideo: () => void;
   onTrySamplePdf: () => void;
-  onTryBrokenJson: () => void;
 }
 
 export function DropzoneEmpty({
-  presets,
-  activePresetId,
-  isPro,
   isDragActive,
   isMac,
   locale,
   t,
-  onSelectPreset,
   onOpenPicker,
-  onOpenPdfTool,
-  onOpenProModal,
-  onOpenTour,
+  onQuickStart,
   onTrySamplePhoto,
+  onTrySampleVideo,
   onTrySamplePdf,
-  onTryBrokenJson,
 }: DropzoneEmptyProps) {
   const modKey = isMac ? '⌘' : 'Ctrl';
+  const u = UX_LOCALES[locale];
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -50,130 +49,173 @@ export function DropzoneEmpty({
     el.style.setProperty('--my', `${Math.round(e.clientY - rect.top)}px`);
   };
 
+  const quickCards: {
+    id: QuickStartTask;
+    title: string;
+    desc: string;
+    icon: typeof Film;
+  }[] = [
+    { id: 'video', title: u.cardVideoTitle, desc: u.cardVideoDesc, icon: Film },
+    { id: 'bg', title: u.cardBgTitle, desc: u.cardBgDesc, icon: Eraser },
+    { id: 'photos', title: u.cardPhotosTitle, desc: u.cardPhotosDesc, icon: ImageIcon },
+    { id: 'pdf', title: u.cardPdfTitle, desc: u.cardPdfDesc, icon: FileText },
+    { id: 'studio', title: u.cardStudioTitle, desc: u.cardStudioDesc, icon: Palette },
+    { id: 'all-tools', title: u.cardAllTitle, desc: u.cardAllDesc, icon: Grid },
+  ];
+
   return (
-    <main className="flex flex-1 flex-col items-center justify-center px-4 py-6 sm:px-8 sm:py-8">
-      <div
-        ref={cardRef}
-        onPointerMove={handlePointerMove}
-        className={`dp-dropzone-card relative flex w-full max-w-4xl flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed px-5 py-9 text-center backdrop-blur-xl sm:min-h-[390px] sm:px-12 sm:py-12 ${
-          isDragActive ? 'dp-dropzone-card-active scale-[1.01]' : ''
-        }`}
-      >
-        {/* Cursor-tracking ambient spotlight layer */}
-        <div aria-hidden="true" className="dp-spotlight-glow" />
-
-        <div
-          className="relative mb-5 flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border transition-all sm:mb-6"
-          style={
-            isDragActive
-              ? {
-                  borderColor: 'var(--accent-border)',
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent-text)',
-                  boxShadow: '0 0 28px -6px var(--accent-glow)',
-                }
-              : {
-                  borderColor: 'var(--border-hairline)',
-                  backgroundColor: 'var(--bg-elevated)',
-                  color: 'var(--text-primary)',
-                }
-          }
-        >
-          <FileUp className="h-6 w-6 shrink-0" aria-hidden="true" />
-        </div>
-
-        <h1
-          className="font-display relative max-w-xl text-balance text-[28px] font-semibold leading-[1.15] tracking-tight sm:text-[38px] sm:leading-[1.12]"
-          style={{ color: 'var(--text-primary)' }}
-        >
-          {isDragActive ? t.heroTitleActive : t.heroTitle}
-        </h1>
-
-        <p
-          className="relative mt-3 max-w-lg text-[14.5px] leading-relaxed sm:text-[15px]"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          {t.heroSubtitle}
-        </p>
-
-        <div className="relative mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8">
-          <button
-            type="button"
-            onClick={onOpenPicker}
-            className="dp-accent-btn inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-lg px-6 text-[14px] font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            {t.chooseFiles}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenPdfTool}
-            className="dp-surface-btn inline-flex h-11 items-center whitespace-nowrap rounded-lg border px-5 text-[14px] font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            {t.mergePdfs}
-          </button>
-        </div>
-
-        <p
-          className="relative mt-6 flex flex-col items-center justify-center gap-1 text-[12px] sm:flex-row sm:flex-wrap sm:gap-x-2.5 sm:gap-y-1"
-          style={{ color: 'var(--text-muted)' }}
-        >
-          <span>
-            <kbd className="font-mono-num" style={{ color: 'var(--text-primary)' }}>
-              {modKey}+V
-            </kbd>{' '}
-            {t.pasteHint}
-          </span>
-          <span className="hidden sm:inline" aria-hidden="true">·</span>
-          <span>PNG, JPG, WebP, AVIF, ICO, PDF, MP4, WebM</span>
-          <span className="hidden sm:inline" aria-hidden="true">·</span>
-          <span>{t.privacyLine}</span>
-        </p>
-
-        {/* Preset bar integrated directly into the viewport frame */}
-        <div
-          className="relative mt-8 w-full max-w-2xl border-t pt-5"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
-          <div className="mb-3 text-[12px] font-medium" style={{ color: 'var(--text-muted)' }}>
-            {t.targetPreset}
-          </div>
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 pb-20 sm:px-6 lg:overflow-hidden lg:py-5 lg:pb-5">
+      <div className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 gap-4 lg:grid-cols-[1.18fr_0.82fr] lg:items-stretch">
+        {/* Left Column: Welcome Dropzone + Top 6 Quick-Start Grid */}
+        <div className="flex min-h-0 flex-col justify-between gap-4">
+          {/* Calm Welcome Dropzone with drag ripple waves */}
           <div
-            role="group"
-            aria-label={t.targetPreset}
-            className="flex flex-wrap items-center justify-center gap-1.5"
+            ref={cardRef}
+            onPointerMove={handlePointerMove}
+            className={`dp-dropzone-card relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed px-5 py-6 text-center backdrop-blur-xl sm:px-8 ${
+              isDragActive ? 'dp-dropzone-card-active scale-[1.006]' : ''
+            }`}
           >
-            {presets.slice(0, 6).map((preset) => {
-              const active = activePresetId === preset.id;
-              const locked = Boolean(preset.isProOnly && !isPro);
-              const display = getPresetDisplay(preset, t);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => (locked ? onOpenProModal() : onSelectPreset(preset))}
-                  title={display.description}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-[12px] font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                    active ? 'dp-accent-soft-row' : 'dp-surface-btn'
-                  }`}
-                >
-                  {locked && <Lock className="h-3 w-3 opacity-70" aria-hidden="true" />}
-                  {display.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+            <div aria-hidden="true" className="dp-spotlight-glow" />
 
-      {/* Compact Animated "How It Works" Strip + 1-click Sample Launchers */}
-      <HowItWorksStrip
-        isMac={isMac}
-        locale={locale}
-        onOpenTour={onOpenTour}
-        onTrySamplePhoto={onTrySamplePhoto}
-        onTrySamplePdf={onTrySamplePdf}
-        onTryBrokenJson={onTryBrokenJson}
-      />
+            {/* Drag Ripple Waves */}
+            {isDragActive && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="dp-drag-wave pointer-events-none absolute h-32 w-32 rounded-full border-2"
+                  style={{ borderColor: 'var(--accent)' }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="dp-drag-wave-delay pointer-events-none absolute h-32 w-32 rounded-full border"
+                  style={{ borderColor: 'var(--accent-text)' }}
+                />
+              </>
+            )}
+
+            <div
+              className="relative mb-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition-all"
+              style={
+                isDragActive
+                  ? {
+                      borderColor: 'var(--accent-border)',
+                      backgroundColor: 'var(--accent-soft)',
+                      color: 'var(--accent-text)',
+                      boxShadow: '0 0 28px -6px var(--accent-glow)',
+                    }
+                  : {
+                      borderColor: 'var(--border-hairline)',
+                      backgroundColor: 'var(--bg-elevated)',
+                      color: 'var(--accent-text)',
+                    }
+              }
+            >
+              <FileUp className="h-5 w-5 shrink-0" aria-hidden="true" />
+            </div>
+
+            <h1
+              className="font-display relative max-w-xl text-balance text-[22px] font-semibold leading-[1.18] tracking-tight sm:text-[26px]"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {isDragActive ? u.homeHeroActive : u.homeHeroTitle}
+            </h1>
+
+            <p
+              className="relative mt-2 max-w-lg text-[13.5px] leading-relaxed"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {u.homeHeroSub}
+            </p>
+
+            <div className="relative mt-4 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={onOpenPicker}
+                className="dp-accent-btn inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl px-5 text-[13.5px] font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                <FileUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{u.homeDropAction}</span>
+              </button>
+            </div>
+
+            <p
+              className="relative mt-3.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <span>
+                <kbd className="font-mono-num" style={{ color: 'var(--text-primary)' }}>
+                  {modKey}+V
+                </kbd>{' '}
+                {t.pasteHint}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{u.homeOrPickTask}</span>
+              <span aria-hidden="true">·</span>
+              <span>{t.privacyLine}</span>
+            </p>
+          </div>
+
+          {/* Top 6 Most Popular Quick-Start Cards */}
+          <section aria-labelledby="popular-tasks-heading" className="shrink-0">
+            <h2
+              id="popular-tasks-heading"
+              className="mb-2 text-[12.5px] font-semibold tracking-tight"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {u.popularTasksHeading}
+            </h2>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+              {quickCards.map((card) => {
+                const Icon = card.icon;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => onQuickStart(card.id)}
+                    className="dp-dropzone-card group flex min-h-[68px] items-start gap-3 rounded-xl border p-3 text-left transition-all hover:scale-[1.01] focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    <div
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--accent-text)',
+                      }}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="truncate text-[13px] font-semibold leading-snug"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {card.title}
+                      </div>
+                      <p
+                        className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {card.desc}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column: Interactive Animated Visual Showcases & 1-Click Sample Launchers */}
+        <HeroShowcase
+          locale={locale}
+          onOpenBgTool={() => onQuickStart('bg')}
+          onOpenVideoTool={() => onQuickStart('video')}
+          onTrySamplePhoto={onTrySamplePhoto}
+          onTrySampleVideo={onTrySampleVideo}
+          onTrySamplePdf={onTrySamplePdf}
+        />
+      </div>
     </main>
   );
 }

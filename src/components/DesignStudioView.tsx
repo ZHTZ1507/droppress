@@ -16,11 +16,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '../lib/format';
 import { TRANSLATIONS, fmt, type SupportedLocale } from '../lib/i18n';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
+import { UX_LOCALES } from '../lib/uxLocales';
+import type { SaveVaultFileInput } from '../lib/vaultDb';
+import type { VaultRecord } from '../lib/vaultModel';
 import { triggerDownload } from '../lib/zipExporter';
+import { AdvancedAccordion } from './AdvancedAccordion';
 
 interface DesignStudioViewProps {
   locale?: SupportedLocale;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
+  onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
 }
 
 type DesignTab = 'graphic' | 'wireframe';
@@ -68,9 +73,10 @@ function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewProps) {
+export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: DesignStudioViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const t = TRANSLATIONS[locale];
+  const u = UX_LOCALES[locale];
   const [tab, setTab] = useState<DesignTab>('graphic');
   const localizedPresets: GraphicPreset[] = useMemo(
     () => [
@@ -225,10 +231,14 @@ export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewPr
     if (!canvas) return;
     canvas.toBlob((blob) => {
       if (!blob) return;
+      const filename = `droppress-${preset.id}.png`;
       const url = URL.createObjectURL(blob);
-      triggerDownload(url, `droppress-${preset.id}.png`);
+      triggerDownload(url, filename);
       window.setTimeout(() => URL.revokeObjectURL(url), 8000);
       onNotify('success', fmt(s.designToastPng, { size: formatBytes(blob.size) }));
+      if (onSaveToVault) {
+        void onSaveToVault({ file: blob, name: filename, role: 'enhanced', toolUsed: t.navDesign });
+      }
     }, 'image/png');
   };
 
@@ -242,10 +252,14 @@ export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewPr
     page.drawImage(pngImg, { x: 0, y: 0, width: preset.w, height: preset.h });
     const bytes = await pdf.save();
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
+    const filename = `droppress-${preset.id}.pdf`;
     const url = URL.createObjectURL(blob);
-    triggerDownload(url, `droppress-${preset.id}.pdf`);
+    triggerDownload(url, filename);
     window.setTimeout(() => URL.revokeObjectURL(url), 8000);
     onNotify('success', fmt(s.designToastPdf, { size: formatBytes(blob.size) }));
+    if (onSaveToVault) {
+      void onSaveToVault({ file: blob, name: filename, role: 'enhanced', toolUsed: t.navDesign });
+    }
   };
 
   const selectedEl = elements.find((e) => e.id === selectedElId) || null;
@@ -269,14 +283,18 @@ export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewPr
       .join('');
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${artW}" height="${artH}" viewBox="0 0 ${artW} ${artH}"><rect width="100%" height="100%" fill="#090D16"/>${rects}</svg>`;
     const blob = new Blob([svg], { type: 'image/svg+xml' });
+    const filename = `droppress-wireframe-${artboard}.svg`;
     const url = URL.createObjectURL(blob);
-    triggerDownload(url, `droppress-wireframe-${artboard}.svg`);
+    triggerDownload(url, filename);
     window.setTimeout(() => URL.revokeObjectURL(url), 8000);
     onNotify('success', fmt(s.designToastSvg, { mode: artboard }));
+    if (onSaveToVault) {
+      void onSaveToVault({ file: blob, name: filename, role: 'enhanced', toolUsed: t.navDesign });
+    }
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0B0D10] p-5 sm:p-7">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
@@ -284,14 +302,14 @@ export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewPr
               {s.designTitle}
             </h1>
             <p className="mt-1 text-[13px] text-[#98A2B3]">
-              {s.designSub}
+              {u.photoSimpleHint}
             </p>
           </div>
           <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
             <button
               type="button"
               onClick={() => setTab('graphic')}
-              className={`h-8 rounded-md px-3 text-[12px] font-medium transition-colors ${
+              className={`min-h-[44px] rounded-md px-3 text-[12px] font-medium transition-colors sm:min-h-[32px] ${
                 tab === 'graphic' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >
@@ -300,7 +318,7 @@ export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewPr
             <button
               type="button"
               onClick={() => setTab('wireframe')}
-              className={`h-8 rounded-md px-3 text-[12px] font-medium transition-colors ${
+              className={`min-h-[44px] rounded-md px-3 text-[12px] font-medium transition-colors sm:min-h-[32px] ${
                 tab === 'wireframe' ? 'bg-[#1D222B] text-[#EEF0F4]' : 'text-[#8B95A7] hover:text-[#CBD2DC]'
               }`}
             >
@@ -537,14 +555,14 @@ export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewPr
                 <button
                   type="button"
                   onClick={handleExportGraphicPng}
-                  className="dp-accent-btn inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold"
+                  className="dp-accent-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold sm:min-h-[38px]"
                 >
                   <Download className="h-3.5 w-3.5" /> {s.designExportPng}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleExportGraphicPdf()}
-                  className="dp-surface-btn inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border text-[12px] font-medium"
+                  className="dp-surface-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border text-[12.5px] font-medium sm:min-h-[38px]"
                 >
                   <Download className="h-3.5 w-3.5" /> {s.designExportPdf}
                 </button>
@@ -680,7 +698,7 @@ export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewPr
                 <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[#0B0D10] p-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[12px] font-semibold text-[#EEF0F4]">
-                      {s.designGeometry}
+                      {s.designSelectedEl}
                     </span>
                     <button
                       type="button"
@@ -701,43 +719,48 @@ export function DesignStudioView({ locale = 'en', onNotify }: DesignStudioViewPr
                       const lbl = e.target.value;
                       setWfNodes((p) => p.map((x) => (x.id === selectedWf.id ? { ...x, label: lbl } : x)));
                     }}
-                    className="h-8 w-full rounded border border-white/[0.1] bg-[#12151A] px-2.5 text-[12px] text-[#EEF0F4]"
+                    className="h-9 w-full rounded border border-white/[0.1] bg-[#12151A] px-2.5 text-[12.5px] text-[#EEF0F4]"
                   />
+                </div>
+              )}
+
+              <AdvancedAccordion locale={locale}>
+                {selectedWf && (
                   <div className="grid grid-cols-2 gap-2 font-mono-num text-[11px] text-[#98A2B3]">
                     <div>{s.designGapLeft}: {selectedWf.x}px</div>
                     <div>{s.designGapTop}: {selectedWf.y}px</div>
                     <div>{s.designGapRight}: {Math.max(0, artW - (selectedWf.x + selectedWf.w))}px</div>
                     <div>{s.designGapBottom}: {Math.max(0, artH - (selectedWf.y + selectedWf.h))}px</div>
                   </div>
-                </div>
-              )}
+                )}
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[#EEF0F4]">{s.designTailwindTitle}</span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(tailwindSnippet);
-                      setCopiedCss(true);
-                      window.setTimeout(() => setCopiedCss(false), 1400);
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] text-[#60A5FA]"
-                  >
-                    {copiedCss ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    {copiedCss ? t.copied : s.designCopyJsx}
-                  </button>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-semibold text-[#EEF0F4]">{s.designTailwindTitle}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(tailwindSnippet);
+                        setCopiedCss(true);
+                        window.setTimeout(() => setCopiedCss(false), 1400);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] text-[#60A5FA]"
+                    >
+                      {copiedCss ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      {copiedCss ? t.copied : s.designCopyJsx}
+                    </button>
+                  </div>
+                  <pre className="max-h-56 overflow-auto rounded-xl border border-white/[0.08] bg-[#0B0D10] p-3 font-mono-num text-[11px] leading-relaxed text-[#CBD2DC]">
+                    {tailwindSnippet}
+                  </pre>
                 </div>
-                <pre className="max-h-56 overflow-auto rounded-xl border border-white/[0.08] bg-[#0B0D10] p-3 font-mono-num text-[11px] leading-relaxed text-[#CBD2DC]">
-                  {tailwindSnippet}
-                </pre>
-              </div>
+              </AdvancedAccordion>
 
               <div className="mt-auto pt-2">
                 <button
                   type="button"
                   onClick={handleExportWireframeSvg}
-                  className="dp-accent-btn inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold"
+                  className="dp-accent-btn inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold sm:min-h-[40px]"
                 >
                   <Download className="h-4 w-4" /> {s.designExportSvg}
                 </button>

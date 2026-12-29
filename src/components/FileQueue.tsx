@@ -8,7 +8,6 @@ import {
   FileText,
   Film,
   GripVertical,
-  Loader2,
   Plus,
   Trash2,
   X,
@@ -17,6 +16,7 @@ import { useState } from 'react';
 import { computeSavings, formatBytes, formatDuration } from '../lib/format';
 import { getKindDisplayLabel, type Translations } from '../lib/i18n';
 import type { DropItem } from '../lib/types';
+import { ProgressRing } from './ProgressRing';
 
 interface FileQueueProps {
   items: DropItem[];
@@ -72,8 +72,8 @@ export function FileQueue({
 
   return (
     <section
-      aria-label="Queued files"
-      className="flex min-h-0 flex-1 flex-col bg-[#0B0D10]"
+      aria-label={t.fileMany}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0B0D10]"
     >
       {/* Queue header bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-3.5 sm:px-6">
@@ -309,7 +309,7 @@ export function FileQueue({
                   )}
 
                   {item.status === 'processing' && (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#60A5FA]" aria-hidden="true" />
+                    <ProgressRing progress={item.progress} size={32} />
                   )}
 
                   {canCompare && (
