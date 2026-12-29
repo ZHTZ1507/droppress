@@ -1,5 +1,7 @@
 # DropPress
 
+droppress.vercel.app
+
 **Drop. Shrink. Send. 100% offline.**
 
 DropPress is a local-first universal file & media dropzone that converts images, merges/splits PDFs, and shrinks video/GIF clips to exact upload limits (Discord 10 MB / 25 MB, Slack, Email) — **entirely inside your browser with zero uploads and zero server costs.**
