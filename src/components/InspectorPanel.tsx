@@ -16,6 +16,7 @@ import { calculateTwoPassBitrate } from '../lib/bitrateMath';
 import { formatBytes } from '../lib/format';
 import { fmt, getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
 import { formatSavedBanner } from '../lib/smartRouter';
+import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import type {
   DropItem,
   ImageOutputFormat,
@@ -25,6 +26,7 @@ import type {
   PdfSettings,
   Preset,
   VideoSettings,
+  WatermarkCornerPos,
 } from '../lib/types';
 import { UX_LOCALES } from '../lib/uxLocales';
 import { AdvancedAccordion } from './AdvancedAccordion';
@@ -59,6 +61,7 @@ interface InspectorPanelProps {
   onExtractPoster: (item: DropItem) => void;
   onEraseSolidBg: (item: DropItem, hex: string, tolerance: number) => void;
   onRemoveAiBg: (item: DropItem) => void;
+  onOpenCutoutStudio?: (item: DropItem) => void;
   bgAiProgress: { pct: number; label: string } | null;
   onOpenSavePreset: () => void;
   onOpenProModal: () => void;
@@ -107,11 +110,13 @@ export function InspectorPanel({
   onExtractPoster,
   onEraseSolidBg,
   onRemoveAiBg,
+  onOpenCutoutStudio,
   bgAiProgress,
   onOpenSavePreset,
   onOpenProModal,
 }: InspectorPanelProps) {
   const u = UX_LOCALES[locale];
+  const sp = STUDIO_PRO_LOCALES[locale];
   const imageCount = items.filter((i) => i.kind === 'image' || i.kind === 'gif').length;
   const pdfCount = items.filter((i) => i.kind === 'pdf').length;
   const videoCount = items.filter((i) => i.kind === 'video').length;
@@ -367,6 +372,16 @@ export function InspectorPanel({
                       <span className="truncate">{t.aiCutout}</span>
                     </button>
                   </div>
+                  {onOpenCutoutStudio && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCutoutStudio(targetImg)}
+                      className="dp-accent-btn inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {sp.openCutoutStudio}
+                    </button>
+                  )}
                   {bgAiProgress && (
                     <div className="space-y-1">
                       <div className="flex justify-between text-[11px] text-[#93C5FD]">
@@ -498,6 +513,94 @@ export function InspectorPanel({
                 </div>
               </div>
 
+              {/* Sharp Lanczos-3 Upscaler (2x / 4x) */}
+              <div>
+                <label className="mb-2 block text-[12px] font-medium text-[#98A2B3]">
+                  {sp.upscaleLabel}
+                </label>
+                <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#0B0D10] p-1">
+                  {([1, 2, 4] as const).map((factor) => {
+                    const active = (imageSettings.upscaleFactor ?? 1) === factor;
+                    return (
+                      <button
+                        key={factor}
+                        type="button"
+                        onClick={() => onImageSettingsChange({ upscaleFactor: factor })}
+                        className={`h-8 rounded-md font-mono-num text-[11.5px] font-medium transition-colors ${
+                          active
+                            ? 'bg-[#1D222B] text-[#93C5FD]'
+                            : 'text-[#7D8798] hover:text-[#CBD2DC]'
+                        }`}
+                      >
+                        {factor === 1 ? sp.upscaleOff : `${factor}×`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Bulk Watermark */}
+              <div className="space-y-2">
+                <label htmlFor="img-watermark" className="block text-[12px] font-medium text-[#98A2B3]">
+                  {sp.watermarkLabel}
+                </label>
+                <input
+                  id="img-watermark"
+                  type="text"
+                  placeholder={sp.watermarkPlaceholder}
+                  value={imageSettings.watermarkText ?? ''}
+                  onChange={(e) => onImageSettingsChange({ watermarkText: e.target.value })}
+                  className="h-9 w-full rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[12.5px] text-[#EEF0F4] placeholder-[#5B6474] focus:border-[#3B82F6] focus:outline-none"
+                />
+                {(imageSettings.watermarkText ?? '').trim() && (
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Watermark corner"
+                      value={imageSettings.watermarkCorner ?? 'bottom-right'}
+                      onChange={(e) =>
+                        onImageSettingsChange({
+                          watermarkCorner: e.target.value as WatermarkCornerPos,
+                        })
+                      }
+                      className="h-8 flex-1 rounded-md border border-white/[0.1] bg-[#0B0D10] px-2 text-[11.5px] text-[#EEF0F4]"
+                    >
+                      <option value="bottom-right">Bottom Right</option>
+                      <option value="bottom-left">Bottom Left</option>
+                      <option value="top-right">Top Right</option>
+                      <option value="top-left">Top Left</option>
+                      <option value="center">Center Diagonal</option>
+                    </select>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={1}
+                      step={0.05}
+                      value={imageSettings.watermarkOpacity ?? 0.65}
+                      onChange={(e) =>
+                        onImageSettingsChange({ watermarkOpacity: Number(e.target.value) })
+                      }
+                      aria-label={sp.watermarkOpacity}
+                      className="dp-slider w-20"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Bulk Auto-Rename Pattern */}
+              <div>
+                <label htmlFor="img-rename" className="mb-1.5 block text-[12px] font-medium text-[#98A2B3]">
+                  {sp.autoRenameLabel}
+                </label>
+                <input
+                  id="img-rename"
+                  type="text"
+                  placeholder={sp.autoRenamePlaceholder}
+                  value={imageSettings.autoRenamePattern ?? ''}
+                  onChange={(e) => onImageSettingsChange({ autoRenamePattern: e.target.value })}
+                  className="font-mono-num h-9 w-full rounded-md border border-white/[0.1] bg-[#0B0D10] px-3 text-[12px] text-[#EEF0F4] placeholder-[#5B6474] focus:border-[#3B82F6] focus:outline-none"
+                />
+              </div>
+
               {imageSettings.format === 'image/avif' && (
                 <p className="text-[11.5px] text-[#7D8798]">{t.avifFallbackHint}</p>
               )}
@@ -612,9 +715,10 @@ export function InspectorPanel({
                   {videoSettings.targetSizeMb} MB
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
                 {[
                   { mb: 9.6, label: '10 MB' },
+                  { mb: 15.6, label: '16 MB' },
                   { mb: 19, label: '20 MB' },
                   { mb: 24, label: '25 MB' },
                 ].map((opt) => (
@@ -622,8 +726,8 @@ export function InspectorPanel({
                     key={opt.mb}
                     type="button"
                     onClick={() => onVideoSettingsChange({ targetSizeMb: opt.mb })}
-                    className={`min-h-[44px] rounded-lg border font-mono-num text-[12.5px] font-medium transition-colors sm:min-h-[36px] ${
-                      Math.abs(videoSettings.targetSizeMb - opt.mb) < 0.2
+                    className={`min-h-[44px] rounded-lg border font-mono-num text-[12px] font-medium transition-colors sm:min-h-[36px] ${
+                      Math.abs(videoSettings.targetSizeMb - opt.mb) < 0.25
                         ? 'border-[#3B82F6]/60 bg-[#3B82F6]/15 text-[#93C5FD]'
                         : 'border-white/[0.08] bg-[#171B22] text-[#CBD2DC] hover:border-white/[0.18]'
                     }`}

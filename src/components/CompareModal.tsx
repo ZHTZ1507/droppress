@@ -14,6 +14,7 @@ interface CompareModalProps {
 export function CompareModal({ item, t, onClose, onDownload }: CompareModalProps) {
   const [split, setSplit] = useState(50);
   const [mode, setMode] = useState<'split' | 'loupe'>('split');
+  const [loupeZoom, setLoupeZoom] = useState<250 | 400>(250);
   const [loupe, setLoupe] = useState<{ x: number; y: number; visible: boolean }>({
     x: 50,
     y: 50,
@@ -157,12 +158,12 @@ export function CompareModal({ item, t, onClose, onDownload }: CompareModalProps
                     top: `${loupe.y}%`,
                     backgroundImage: `url("${item.output.url}")`,
                     backgroundRepeat: 'no-repeat',
-                    backgroundSize: '250%',
+                    backgroundSize: `${loupeZoom}%`,
                     backgroundPosition: `${loupe.x}% ${loupe.y}%`,
                   }}
                 >
                   <span className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-black/75 px-1.5 py-0.5 font-mono-num text-[9.5px] font-semibold text-[#93C5FD]">
-                    2.5×
+                    {loupeZoom === 400 ? '4×' : '2.5×'}
                   </span>
                 </div>
               )
@@ -191,7 +192,29 @@ export function CompareModal({ item, t, onClose, onDownload }: CompareModalProps
               <span className="text-[12px] text-[#98A2B3]">{t.compareOutput}</span>
             </div>
           ) : (
-            <p className="text-[12px] text-[#8C96A6]">{t.compareLoupeHint}</p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <p className="text-[12px] text-[#8C96A6]">{t.compareLoupeHint}</p>
+              <div className="flex items-center gap-1 rounded-md border border-white/[0.1] bg-[#090B0F] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setLoupeZoom(250)}
+                  className={`h-6 rounded px-2 font-mono-num text-[11px] font-medium ${
+                    loupeZoom === 250 ? 'bg-[#1D2430] text-[#93C5FD]' : 'text-[#7D8798]'
+                  }`}
+                >
+                  2.5×
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLoupeZoom(400)}
+                  className={`h-6 rounded px-2 font-mono-num text-[11px] font-medium ${
+                    loupeZoom === 400 ? 'bg-[#1D2430] text-[#93C5FD]' : 'text-[#7D8798]'
+                  }`}
+                >
+                  4×
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>

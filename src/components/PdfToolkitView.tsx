@@ -4,6 +4,8 @@ import {
   Download,
   FilePlus2,
   FileText,
+  GripVertical,
+  Image as ImageIcon,
   Lock,
   PenTool,
   RotateCw,
@@ -11,12 +13,15 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatBytes } from '../lib/format';
+import { buildEncryptedHtmlViewer, encryptBytesWithPassword } from '../lib/encryptedExport';
+import { formatBytes, swapExtension } from '../lib/format';
 import { fmt, type SupportedLocale, type Translations } from '../lib/i18n';
 import { buildEditedPdf, inspectPdfPages, type PdfPageItem } from '../lib/pdfEditor';
-import { mergePdfFiles, optimizeSinglePdf } from '../lib/pdfProcessor';
+import { imagesToPdf, mergePdfFiles, optimizeSinglePdf } from '../lib/pdfProcessor';
+import { exportPdfToPngZip, renderPdfThumbnails } from '../lib/pdfRenderer';
 import { createSamplePdfFile } from '../lib/sampleFiles';
 import { formatSavedBanner } from '../lib/smartRouter';
+import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import { UX_LOCALES } from '../lib/uxLocales';
 import type { SaveVaultFileInput } from '../lib/vaultDb';
 import type { VaultRecord } from '../lib/vaultModel';
@@ -35,7 +40,7 @@ interface PdfToolkitViewProps {
   onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
 }
 
-type PdfSubMode = 'editor' | 'merge' | 'split';
+type PdfSubMode = 'editor' | 'merge' | 'split' | 'images';
 
 export function PdfToolkitView({
   isPro,
@@ -48,10 +53,14 @@ export function PdfToolkitView({
   onSaveToVault,
 }: PdfToolkitViewProps) {
   const u = UX_LOCALES[locale];
+  const sp = STUDIO_PRO_LOCALES[locale];
   const [subMode, setSubMode] = useState<PdfSubMode>('editor');
   const [activeFile, setActiveFile] = useState<File | null>(null);
   const [pages, setPages] = useState<PdfPageItem[]>([]);
+  const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [mergeFiles, setMergeFiles] = useState<File[]>([]);
+  const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [splitRange, setSplitRange] = useState('1-2');
   const [watermarkText, setWatermarkText] = useState('');
   const [watermarkOpacity, setWatermarkOpacity] = useState(0.22);
@@ -62,12 +71,14 @@ export function PdfToolkitView({
   const [annotationColor, setAnnotationColor] = useState('#1d4ed8');
   const [stampDataUrl, setStampDataUrl] = useState<string | null>(null);
   const [stampPage, setStampPage] = useState(1);
+  const [lockPassword, setLockPassword] = useState('');
   const [flatten, setFlatten] = useState(true);
   const [busy, setBusy] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
+  const imagesInputRef = useRef<HTMLInputElement | null>(null);
   const stampInputRef = useRef<HTMLInputElement | null>(null);
   const sigCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
@@ -79,8 +90,13 @@ export function PdfToolkitView({
         const inspected = await inspectPdfPages(file);
         setActiveFile(file);
         setPages(inspected);
+        setThumbnails({});
         setSavedBanner(null);
         onNotify('info', fmt(t.pdfLoadedToast, { name: file.name, n: inspected.length }));
+        // Render crisp page thumbnails in background via pdfjs-dist
+        void renderPdfThumbnails(file, 220)
+          .then((thumbs) => setThumbnails(thumbs))
+          .catch(() => {});
         if (onSaveToVault) {
           const rec = await onSaveToVault({
             file,
@@ -115,10 +131,13 @@ export function PdfToolkitView({
   const handleReset = () => {
     setActiveFile(null);
     setPages([]);
+    setThumbnails({});
     setMergeFiles([]);
+    setImageFiles([]);
     setWatermarkText('');
     setAnnotationText('');
     setStampDataUrl(null);
+    setLockPassword('');
     setSavedBanner(null);
   };
 
@@ -300,6 +319,85 @@ export function PdfToolkitView({
     }
   };
 
+  const handleExportPngZip = async () => {
+    if (!activeFile) return;
+    setBusy(true);
+    try {
+      const out = await exportPdfToPngZip(activeFile, 2);
+      triggerDownload(out.url, out.filename);
+      window.setTimeout(() => URL.revokeObjectURL(out.url), 10000);
+      onNotify('success', `${out.filename} (${formatBytes(out.size)})`);
+      if (onSaveToVault) {
+        void onSaveToVault({
+          file: out.blob,
+          name: out.filename,
+          role: 'enhanced',
+          toolUsed: t.navPdf,
+          originalSize: activeFile.size,
+        });
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'PNG export failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBuildImagesPdf = async () => {
+    if (imageFiles.length === 0) return;
+    setBusy(true);
+    try {
+      const out = await imagesToPdf(imageFiles, flatten);
+      triggerDownload(out.url, out.filename);
+      window.setTimeout(() => URL.revokeObjectURL(out.url), 10000);
+      onNotify('success', `${out.filename} (${formatBytes(out.size)})`);
+      if (onSaveToVault) {
+        void onSaveToVault({
+          file: out.blob,
+          name: out.filename,
+          role: 'enhanced',
+          toolUsed: t.navPdf,
+        });
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Images to PDF failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportLockedHtml = async () => {
+    if (!activeFile) return;
+    if (lockPassword.length < 4) {
+      onNotify('error', sp.pdfLockPlaceholder);
+      return;
+    }
+    setBusy(true);
+    try {
+      const raw = new Uint8Array(await activeFile.arrayBuffer());
+      const payload = await encryptBytesWithPassword(raw, lockPassword, activeFile.name, 'application/pdf');
+      const html = buildEncryptedHtmlViewer(payload);
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const filename = swapExtension(activeFile.name, 'html', '-locked');
+      const url = URL.createObjectURL(blob);
+      triggerDownload(url, filename);
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      onNotify('success', `${filename} (${formatBytes(blob.size)})`);
+      if (onSaveToVault) {
+        void onSaveToVault({
+          file: blob,
+          name: filename,
+          role: 'enhanced',
+          toolUsed: t.navPdf,
+        });
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Encryption failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = sigCanvasRef.current;
     if (!canvas) return;
@@ -366,6 +464,7 @@ export function PdfToolkitView({
               { id: 'editor', label: t.pdfEditor },
               { id: 'merge', label: t.mergePdfs },
               { id: 'split', label: t.pdfSplitRangeTab },
+              { id: 'images', label: sp.pdfImagesToPdf },
             ] as const
           ).map((tab) => (
             <button
@@ -419,6 +518,19 @@ export function PdfToolkitView({
             const reader = new FileReader();
             reader.onload = () => setStampDataUrl(String(reader.result));
             reader.readAsDataURL(f);
+            e.target.value = '';
+          }}
+        />
+        <input
+          ref={imagesInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          onChange={(e) => {
+            if (e.target.files?.length) {
+              setImageFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
+            }
             e.target.value = '';
           }}
         />
@@ -524,6 +636,71 @@ export function PdfToolkitView({
           </div>
         )}
 
+        {/* IMAGES -> PDF MODE */}
+        {subMode === 'images' && (
+          <div className="space-y-4 rounded-xl border border-white/[0.08] bg-[#12151A] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[13px] text-[#98A2B3]">
+                {imageFiles.length} image{imageFiles.length === 1 ? '' : 's'} queued
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => imagesInputRef.current?.click()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#171B22] px-3.5 text-[12.5px] font-medium text-[#EEF0F4] hover:border-white/[0.24]"
+                >
+                  <ImageIcon className="h-4 w-4 text-[#60A5FA]" aria-hidden="true" />
+                  {sp.pdfAddImages}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || imageFiles.length === 0}
+                  onClick={() => void handleBuildImagesPdf()}
+                  className="dp-accent-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold disabled:opacity-40"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  {u.downloadResult}
+                </button>
+              </div>
+            </div>
+
+            {imageFiles.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-white/[0.12] py-12 text-center">
+                <ImageIcon className="h-6 w-6 text-[#8B95A7]" aria-hidden="true" />
+                <span className="text-[13.5px] font-medium text-[#CBD2DC]">{sp.pdfImagesToPdf}</span>
+                <button
+                  type="button"
+                  onClick={() => imagesInputRef.current?.click()}
+                  className="dp-accent-btn inline-flex min-h-[40px] items-center rounded-xl px-4 text-[13px] font-semibold"
+                >
+                  {sp.pdfAddImages}
+                </button>
+              </div>
+            ) : (
+              <ul className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#0B0D10]">
+                {imageFiles.map((f, idx) => (
+                  <li key={`${f.name}-${idx}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+                    <span className="truncate font-medium text-[#EEF0F4]">
+                      {idx + 1}. {f.name}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="font-mono-num text-[12px] text-[#7D8798]">{formatBytes(f.size)}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${f.name}`}
+                        onClick={() => setImageFiles((prev) => prev.filter((_, i) => i !== idx))}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded text-[#7D8798] hover:text-[#F87171]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* VISUAL PDF EDITOR MODE */}
         {subMode === 'editor' && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_328px]">
@@ -572,62 +749,94 @@ export function PdfToolkitView({
                     </div>
                   </div>
 
-                  {/* Visual page grid */}
+                  {/* Visual Thumbnail Page Grid with Drag-and-Drop Reorder */}
+                  <p className="text-[11.5px] text-[#7D8798]">{sp.pdfDragHint}</p>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-                    {pages.map((pg, idx) => (
-                      <div
-                        key={pg.id}
-                        className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#12151A] p-3"
-                      >
-                        <div className="flex aspect-[3/4] flex-col items-center justify-center rounded-lg border border-white/[0.06] bg-[#0B0D10] p-2">
-                          <div
-                            className="flex h-16 w-12 items-center justify-center rounded border border-[#3B82F6]/30 bg-[#171B22] font-mono-num text-[14px] font-semibold text-[#EEF0F4] transition-transform"
-                            style={{ transform: `rotate(${pg.rotation}deg)` }}
-                          >
-                            {pg.originalIndex + 1}
+                    {pages.map((pg, idx) => {
+                      const thumbUrl = thumbnails[pg.originalIndex];
+                      return (
+                        <div
+                          key={pg.id}
+                          draggable
+                          onDragStart={() => setDragIdx(idx)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragIdx !== null && dragIdx !== idx) {
+                              movePage(dragIdx, idx);
+                            }
+                            setDragIdx(null);
+                          }}
+                          onDragEnd={() => setDragIdx(null)}
+                          className={`flex cursor-grab flex-col justify-between rounded-xl border bg-[#12151A] p-3 transition-all active:cursor-grabbing ${
+                            dragIdx === idx
+                              ? 'border-[#3B82F6] ring-2 ring-[#3B82F6]/30'
+                              : 'border-white/[0.08] hover:border-white/[0.18]'
+                          }`}
+                        >
+                          <div className="relative flex aspect-[3/4] flex-col items-center justify-center overflow-hidden rounded-lg border border-white/[0.06] bg-[#0B0D10] p-2">
+                            <GripVertical
+                              className="absolute left-1.5 top-1.5 h-3.5 w-3.5 text-white/35"
+                              aria-hidden="true"
+                            />
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={`Page ${pg.originalIndex + 1}`}
+                                className="max-h-full max-w-full rounded object-contain shadow transition-transform"
+                                style={{ transform: `rotate(${pg.rotation}deg)` }}
+                              />
+                            ) : (
+                              <div
+                                className="flex h-16 w-12 items-center justify-center rounded border border-[#3B82F6]/30 bg-[#171B22] font-mono-num text-[14px] font-semibold text-[#EEF0F4] transition-transform"
+                                style={{ transform: `rotate(${pg.rotation}deg)` }}
+                              >
+                                {pg.originalIndex + 1}
+                              </div>
+                            )}
+                            <span className="mt-1.5 font-mono-num text-[10.5px] text-[#7D8798]">
+                              P.{pg.originalIndex + 1} · {pg.rotation}°
+                            </span>
                           </div>
-                          <span className="mt-2 font-mono-num text-[11px] text-[#7D8798]">
-                            {pg.rotation}° · {pg.width}×{pg.height}
-                          </span>
+                          <div className="mt-2.5 flex items-center justify-between gap-1">
+                            <button
+                              type="button"
+                              onClick={() => movePage(idx, idx - 1)}
+                              disabled={idx === 0}
+                              aria-label={`Move page ${idx + 1} left`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] disabled:opacity-30"
+                            >
+                              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => rotatePage(idx)}
+                              aria-label={`Rotate page ${idx + 1}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded text-[#93C5FD] hover:bg-white/[0.06]"
+                            >
+                              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deletePage(idx)}
+                              aria-label={`Delete page ${idx + 1}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] hover:text-[#F87171]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => movePage(idx, idx + 1)}
+                              disabled={idx === pages.length - 1}
+                              aria-label={`Move page ${idx + 1} right`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] disabled:opacity-30"
+                            >
+                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="mt-2.5 flex items-center justify-between gap-1">
-                          <button
-                            type="button"
-                            onClick={() => movePage(idx, idx - 1)}
-                            disabled={idx === 0}
-                            aria-label={`Move page ${idx + 1} left`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] disabled:opacity-30"
-                          >
-                            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => rotatePage(idx)}
-                            aria-label={`Rotate page ${idx + 1}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-[#93C5FD] hover:bg-white/[0.06]"
-                          >
-                            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deletePage(idx)}
-                            aria-label={`Delete page ${idx + 1}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] hover:text-[#F87171]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => movePage(idx, idx + 1)}
-                            disabled={idx === pages.length - 1}
-                            aria-label={`Move page ${idx + 1} right`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-[#8B95A7] hover:bg-white/[0.06] disabled:opacity-30"
-                          >
-                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </>
               )}
@@ -653,6 +862,16 @@ export function PdfToolkitView({
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
                 {busy ? t.pdfExporting : u.downloadResult}
+              </button>
+
+              <button
+                type="button"
+                disabled={!activeFile || busy}
+                onClick={() => void handleExportPngZip()}
+                className="dp-surface-btn inline-flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border text-[12px] font-medium disabled:opacity-40"
+              >
+                <ImageIcon className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
+                {sp.pdfExportPngZip}
               </button>
 
               <AdvancedAccordion locale={locale}>
@@ -804,6 +1023,29 @@ export function PdfToolkitView({
                     className="accent-[#3B82F6]"
                   />
                 </label>
+
+                <div className="space-y-2 border-t border-white/[0.08] pt-3">
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#EEF0F4]">
+                    <Lock className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
+                    {sp.pdfLockHtml}
+                  </div>
+                  <p className="text-[11px] text-[#7D8798]">{sp.pdfLockHint}</p>
+                  <input
+                    type="password"
+                    value={lockPassword}
+                    onChange={(e) => setLockPassword(e.target.value)}
+                    placeholder={sp.pdfLockPlaceholder}
+                    className="h-8 w-full rounded-md border border-white/[0.1] bg-[#0B0D10] px-2.5 text-[12px] text-[#EEF0F4]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!activeFile || busy || lockPassword.length < 4}
+                    onClick={() => void handleExportLockedHtml()}
+                    className="h-8 w-full rounded-lg border border-[#3B82F6]/35 bg-[#3B82F6]/12 text-[11.5px] font-medium text-[#93C5FD] hover:bg-[#3B82F6]/20 disabled:opacity-40"
+                  >
+                    {sp.pdfLockBtn}
+                  </button>
+                </div>
               </AdvancedAccordion>
             </div>
           </div>

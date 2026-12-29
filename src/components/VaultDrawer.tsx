@@ -1,6 +1,7 @@
 import {
   Check,
   Code2,
+  Columns2,
   Download,
   Eye,
   FileArchive,
@@ -14,6 +15,7 @@ import {
   Music,
   Pencil,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -30,7 +32,9 @@ import {
   type VaultFilter,
   type VaultRecord,
 } from '../lib/vaultModel';
+import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import { triggerDownload } from '../lib/zipExporter';
+import { DiffViewerModal } from './DiffViewerModal';
 import { VaultLightboxModal } from './VaultLightboxModal';
 
 interface VaultDrawerProps {
@@ -104,6 +108,7 @@ export function VaultDrawer({
   onNotify,
 }: VaultDrawerProps) {
   const v = VAULT_LOCALES[locale];
+  const sp = STUDIO_PRO_LOCALES[locale];
   const [filter, setFilter] = useState<VaultFilter>('all');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -111,6 +116,7 @@ export function VaultDrawer({
   const [draftName, setDraftName] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<VaultRecord | null>(null);
+  const [diffOpen, setDiffOpen] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
 
   const stats = useMemo(() => computeVaultStats(entries), [entries]);
@@ -179,6 +185,34 @@ export function VaultDrawer({
     const url = URL.createObjectURL(entry.blob);
     triggerDownload(url, entry.name);
     window.setTimeout(() => URL.revokeObjectURL(url), 8000);
+  };
+
+  const handleCopyOrShare = async (entry: VaultRecord) => {
+    try {
+      const nav = navigator as Navigator & {
+        share?: (data: { title?: string; files?: File[]; text?: string }) => Promise<void>;
+        canShare?: (data: { files?: File[] }) => boolean;
+      };
+      if (typeof nav.share === 'function') {
+        const shareFile = new File([entry.blob], entry.name, { type: entry.mimeType });
+        if (!nav.canShare || nav.canShare({ files: [shareFile] })) {
+          await nav.share({ title: entry.name, files: [shareFile] });
+          onNotify('success', fmt(sp.vaultSharedToast, { name: entry.name }));
+          return;
+        }
+      }
+      if (entry.kind === 'text' || entry.kind === 'code') {
+        const text = await entry.blob.text();
+        await navigator.clipboard.writeText(text);
+      } else if (entry.kind === 'image' && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({ [entry.mimeType]: entry.blob })]);
+      } else {
+        await navigator.clipboard.writeText(`${entry.name} (${formatBytes(entry.size)})`);
+      }
+      onNotify('success', fmt(sp.vaultCopiedToast, { name: entry.name }));
+    } catch {
+      handleDownloadSingle(entry);
+    }
   };
 
   const counterpart = previewEntry ? findCounterpartEntry(previewEntry, entries) : null;
@@ -296,6 +330,14 @@ export function VaultDrawer({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDiffOpen(true)}
+                  className="dp-surface-btn inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[11.5px] font-medium"
+                >
+                  <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {sp.vaultCompareDiff}
+                </button>
                 <button
                   type="button"
                   disabled={entries.length === 0 || zipBusy}
@@ -498,6 +540,15 @@ export function VaultDrawer({
                         </button>
                         <button
                           type="button"
+                          onClick={() => void handleCopyOrShare(entry)}
+                          aria-label={`${sp.vaultCopyShare} ${entry.name}`}
+                          title={sp.vaultCopyShare}
+                          className="dp-hover-row inline-flex h-8 w-8 items-center justify-center rounded-lg"
+                        >
+                          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDownloadSingle(entry)}
                           aria-label={`${v.vaultDownload} ${entry.name}`}
                           className="dp-hover-row inline-flex h-8 w-8 items-center justify-center rounded-lg"
@@ -531,6 +582,13 @@ export function VaultDrawer({
         counterpart={counterpart}
         locale={locale}
         onClose={() => setPreviewEntry(null)}
+      />
+
+      <DiffViewerModal
+        isOpen={diffOpen}
+        entries={entries}
+        locale={locale}
+        onClose={() => setDiffOpen(false)}
       />
     </>
   );

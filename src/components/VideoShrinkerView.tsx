@@ -1,13 +1,16 @@
 import {
   Camera,
   Captions,
+  Cpu,
   Download,
   Film,
+  Loader2,
   Lock,
   Play,
   RotateCcw,
   Scissors,
   Sliders,
+  Sparkles,
   Square,
   Upload,
   Volume2,
@@ -20,10 +23,13 @@ import { fmt, type SupportedLocale, type Translations } from '../lib/i18n';
 import { createSampleVideoFile } from '../lib/sampleFiles';
 import { formatSavedBanner } from '../lib/smartRouter';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
+import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import type { ProcessedOutput, VideoSettings } from '../lib/types';
 import { UX_LOCALES } from '../lib/uxLocales';
 import {
+  convertVideoToAnimatedGif,
   extractVideoPosterFrame,
+  probeHardwareVideoAccel,
   probeVideoMetadata,
   shrinkVideoFile,
 } from '../lib/videoProcessor';
@@ -45,7 +51,12 @@ interface VideoShrinkerViewProps {
   onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
 }
 
-const TARGET_PRESETS = [10, 20, 25];
+const TARGET_PRESETS = [
+  { mb: 10, label: '10 MB' },
+  { mb: 16, label: '16 MB' },
+  { mb: 20, label: '20 MB' },
+  { mb: 25, label: '25 MB' },
+];
 const RES_OPTIONS: { id: 0 | 1080 | 720 | 480; label: string }[] = [
   { id: 0, label: 'Orig' },
   { id: 1080, label: '1080p' },
@@ -60,6 +71,7 @@ const DEFAULT_VIDEO_STATE: VideoSettings = {
   maxHeight: 720,
   fps: 0,
   muteAudio: false,
+  preferHardwareAccel: true,
   trimStart: 0,
   trimEnd: 0,
   captionText: '',
@@ -81,6 +93,7 @@ export function VideoShrinkerView({
   onSaveToVault,
 }: VideoShrinkerViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
+  const sp = STUDIO_PRO_LOCALES[locale];
   const u = UX_LOCALES[locale];
   const filterPresets = [
     { id: 'none', label: s.vidFilterNatural, brightness: 100, contrast: 100, saturation: 100, grayscale: 0 },
@@ -101,6 +114,8 @@ export function VideoShrinkerView({
   const [meta, setMeta] = useState<{ width?: number; height?: number; duration?: number }>({});
   const [settings, setSettings] = useState<VideoSettings>(DEFAULT_VIDEO_STATE);
   const [isEncoding, setIsEncoding] = useState(false);
+  const [gifBusy, setGifBusy] = useState(false);
+  const [hwSupported, setHwSupported] = useState<boolean | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
   const [progress, setProgress] = useState(0);
   const [output, setOutput] = useState<ProcessedOutput | null>(null);
@@ -110,6 +125,7 @@ export function VideoShrinkerView({
   outputUrlRef.current = output?.url ?? null;
 
   useEffect(() => {
+    void probeHardwareVideoAccel().then(setHwSupported);
     return () => {
       abortRef.current?.abort();
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -277,6 +293,38 @@ export function VideoShrinkerView({
       onNotify('success', fmt(t.toastSavedKeyframe, { name: frame.filename, size: formatBytes(frame.size) }));
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : t.toastKeyframeFailed);
+    }
+  };
+
+  const handleConvertToGif = async () => {
+    if (!file || file.type === 'image/gif' || gifBusy) return;
+    setGifBusy(true);
+    setProgress(4);
+    try {
+      const gifOut = await convertVideoToAnimatedGif(file, {
+        startSec: effectiveStart,
+        endSec: effectiveEnd,
+        fps: 8,
+        maxWidth: 360,
+        onProgress: (pct) => setProgress(pct),
+      });
+      if (output?.url) URL.revokeObjectURL(output.url);
+      setOutput(gifOut);
+      onNotify('success', `${gifOut.filename} (${formatBytes(gifOut.size)})`);
+      if (onSaveToVault) {
+        void onSaveToVault({
+          file: gifOut.blob,
+          name: gifOut.filename,
+          role: 'enhanced',
+          toolUsed: t.navVideo,
+          originalSize: file.size,
+          pairedId: originalVaultIdRef.current ?? undefined,
+        });
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'GIF export failed.');
+    } finally {
+      setGifBusy(false);
     }
   };
 
@@ -455,22 +503,25 @@ export function VideoShrinkerView({
                     {settings.targetSizeMb} MB
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-[#090B0F] p-1">
-                  {TARGET_PRESETS.map((mb) => (
+                <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#090B0F] p-1">
+                  {TARGET_PRESETS.map((preset) => (
                     <button
-                      key={mb}
+                      key={preset.mb}
                       type="button"
-                      onClick={() => setSettings((p) => ({ ...p, targetSizeMb: mb }))}
-                      className={`min-h-[44px] rounded-md font-mono-num text-[12.5px] font-medium transition-colors sm:min-h-[36px] ${
-                        settings.targetSizeMb === mb
+                      onClick={() => setSettings((p) => ({ ...p, targetSizeMb: preset.mb }))}
+                      className={`min-h-[44px] rounded-md font-mono-num text-[11.5px] font-medium transition-colors sm:min-h-[36px] ${
+                        settings.targetSizeMb === preset.mb
                           ? 'bg-[#1D2430] text-[#F5F7FA]'
                           : 'text-[#7D8798] hover:text-[#CBD2DC]'
                       }`}
                     >
-                      {mb} MB
+                      {preset.label}
                     </button>
                   ))}
                 </div>
+                {settings.targetSizeMb === 16 && (
+                  <p className="mt-1.5 text-[11px] text-[#4ADE80]">{sp.videoWhatsapp}</p>
+                )}
               </div>
 
               {/* Control 2: Primary Shrink Action */}
@@ -806,12 +857,57 @@ export function VideoShrinkerView({
                 {!isGif && (
                   <button
                     type="button"
-                    onClick={() => void handleSaveFrame()}
-                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.03] text-[12px] font-medium text-[#CBD2DC] transition-colors hover:bg-white/[0.07]"
+                    onClick={() =>
+                      setSettings((p) => ({ ...p, preferHardwareAccel: !(p.preferHardwareAccel ?? true) }))
+                    }
+                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
+                      (settings.preferHardwareAccel ?? true)
+                        ? 'border-[#3B82F6]/40 bg-[#3B82F6]/10 text-[#EEF0F4]'
+                        : 'border-white/[0.08] bg-[#090B0F] text-[#CBD2DC]'
+                    }`}
                   >
-                    <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t.videoSaveFrame}
+                    <div className="min-w-0 pr-2">
+                      <div className="flex items-center gap-1.5 text-[12px] font-medium">
+                        <Cpu className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
+                        <span>{sp.videoHwAccel}</span>
+                      </div>
+                      <p className="mt-0.5 text-[10.5px] text-[#7D8798]">
+                        {hwSupported ? 'WebCodecs GPU Ready · ' : ''}
+                        {sp.videoHwAccelDesc}
+                      </p>
+                    </div>
+                    <span
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                        (settings.preferHardwareAccel ?? true) ? 'bg-[#4ADE80]' : 'bg-white/20'
+                      }`}
+                    />
                   </button>
+                )}
+
+                {!isGif && (
+                  <div className="grid grid-cols-1 gap-2">
+                    <button
+                      type="button"
+                      disabled={gifBusy || isEncoding}
+                      onClick={() => void handleConvertToGif()}
+                      className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#3B82F6]/35 bg-[#3B82F6]/12 text-[12px] font-medium text-[#93C5FD] transition-colors hover:bg-[#3B82F6]/20 disabled:opacity-50"
+                    >
+                      {gifBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {gifBusy ? sp.videoGifEncoding : sp.videoToGif}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveFrame()}
+                      className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.03] text-[12px] font-medium text-[#CBD2DC] transition-colors hover:bg-white/[0.07]"
+                    >
+                      <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t.videoSaveFrame}
+                    </button>
+                  </div>
                 )}
               </AdvancedAccordion>
             </aside>

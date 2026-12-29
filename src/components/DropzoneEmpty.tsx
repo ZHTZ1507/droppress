@@ -19,6 +19,7 @@ interface DropzoneEmptyProps {
   isMac: boolean;
   locale: SupportedLocale;
   t: Translations;
+  loadingSample?: 'photo' | 'video' | 'pdf' | null;
   onOpenPicker: () => void;
   onQuickStart: (task: QuickStartTask) => void;
   onTrySamplePhoto: () => void;
@@ -31,6 +32,7 @@ export function DropzoneEmpty({
   isMac,
   locale,
   t,
+  loadingSample = null,
   onOpenPicker,
   onQuickStart,
   onTrySamplePhoto,
@@ -54,26 +56,27 @@ export function DropzoneEmpty({
     title: string;
     desc: string;
     icon: typeof Film;
+    tint: string;
   }[] = [
-    { id: 'video', title: u.cardVideoTitle, desc: u.cardVideoDesc, icon: Film },
-    { id: 'bg', title: u.cardBgTitle, desc: u.cardBgDesc, icon: Eraser },
-    { id: 'photos', title: u.cardPhotosTitle, desc: u.cardPhotosDesc, icon: ImageIcon },
-    { id: 'pdf', title: u.cardPdfTitle, desc: u.cardPdfDesc, icon: FileText },
-    { id: 'studio', title: u.cardStudioTitle, desc: u.cardStudioDesc, icon: Palette },
-    { id: 'all-tools', title: u.cardAllTitle, desc: u.cardAllDesc, icon: Grid },
+    { id: 'video', title: u.cardVideoTitle, desc: u.cardVideoDesc, icon: Film, tint: 'rgba(96, 165, 250, 0.16)' },
+    { id: 'bg', title: u.cardBgTitle, desc: u.cardBgDesc, icon: Eraser, tint: 'var(--accent-soft)' },
+    { id: 'photos', title: u.cardPhotosTitle, desc: u.cardPhotosDesc, icon: ImageIcon, tint: 'rgba(56, 189, 248, 0.16)' },
+    { id: 'pdf', title: u.cardPdfTitle, desc: u.cardPdfDesc, icon: FileText, tint: 'rgba(74, 222, 128, 0.16)' },
+    { id: 'studio', title: u.cardStudioTitle, desc: u.cardStudioDesc, icon: Palette, tint: 'rgba(192, 132, 252, 0.16)' },
+    { id: 'all-tools', title: u.cardAllTitle, desc: u.cardAllDesc, icon: Grid, tint: 'rgba(251, 191, 36, 0.16)' },
   ];
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 pb-20 sm:px-6 lg:overflow-hidden lg:py-5 lg:pb-5">
-      <div className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 gap-4 lg:grid-cols-[1.18fr_0.82fr] lg:items-stretch">
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 pb-20 sm:px-6 lg:py-5 lg:pb-5">
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 lg:grid-cols-[1.22fr_0.78fr] lg:items-start">
         {/* Left Column: Welcome Dropzone + Top 6 Quick-Start Grid */}
-        <div className="flex min-h-0 flex-col justify-between gap-4">
-          {/* Calm Welcome Dropzone with drag ripple waves */}
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* Calm Welcome Dropzone — no vertical overflow clipping */}
           <div
             ref={cardRef}
             onPointerMove={handlePointerMove}
-            className={`dp-dropzone-card relative flex flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed px-5 py-6 text-center backdrop-blur-xl sm:px-8 ${
-              isDragActive ? 'dp-dropzone-card-active scale-[1.006]' : ''
+            className={`dp-dropzone-card relative flex flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-5 text-center backdrop-blur-xl sm:px-8 sm:py-6 ${
+              isDragActive ? 'dp-dropzone-card-active scale-[1.005]' : ''
             }`}
           >
             <div aria-hidden="true" className="dp-spotlight-glow" />
@@ -83,19 +86,19 @@ export function DropzoneEmpty({
               <>
                 <span
                   aria-hidden="true"
-                  className="dp-drag-wave pointer-events-none absolute h-32 w-32 rounded-full border-2"
+                  className="dp-drag-wave pointer-events-none absolute h-28 w-28 rounded-full border-2"
                   style={{ borderColor: 'var(--accent)' }}
                 />
                 <span
                   aria-hidden="true"
-                  className="dp-drag-wave-delay pointer-events-none absolute h-32 w-32 rounded-full border"
+                  className="dp-drag-wave-delay pointer-events-none absolute h-28 w-28 rounded-full border"
                   style={{ borderColor: 'var(--accent-text)' }}
                 />
               </>
             )}
 
             <div
-              className="relative mb-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition-all"
+              className="relative mb-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition-all"
               style={
                 isDragActive
                   ? {
@@ -115,7 +118,7 @@ export function DropzoneEmpty({
             </div>
 
             <h1
-              className="font-display relative max-w-xl text-balance text-[22px] font-semibold leading-[1.18] tracking-tight sm:text-[26px]"
+              className="font-display relative max-w-xl text-balance text-2xl font-semibold leading-[1.2] tracking-tight lg:text-3xl"
               style={{ color: 'var(--text-primary)' }}
             >
               {isDragActive ? u.homeHeroActive : u.homeHeroTitle}
@@ -140,7 +143,7 @@ export function DropzoneEmpty({
             </div>
 
             <p
-              className="relative mt-3.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px]"
+              className="relative mt-3.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11.5px] leading-normal"
               style={{ color: 'var(--text-muted)' }}
             >
               <span>
@@ -156,16 +159,16 @@ export function DropzoneEmpty({
             </p>
           </div>
 
-          {/* Top 6 Most Popular Quick-Start Cards */}
+          {/* Top 6 Most Popular Quick-Start Cards — spacious 2-col layout with zero title truncation */}
           <section aria-labelledby="popular-tasks-heading" className="shrink-0">
             <h2
               id="popular-tasks-heading"
-              className="mb-2 text-[12.5px] font-semibold tracking-tight"
+              className="mb-2.5 text-[12.5px] font-semibold tracking-tight"
               style={{ color: 'var(--text-secondary)' }}
             >
               {u.popularTasksHeading}
             </h2>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {quickCards.map((card) => {
                 const Icon = card.icon;
                 return (
@@ -173,27 +176,27 @@ export function DropzoneEmpty({
                     key={card.id}
                     type="button"
                     onClick={() => onQuickStart(card.id)}
-                    className="dp-dropzone-card group flex min-h-[68px] items-start gap-3 rounded-xl border p-3 text-left transition-all hover:scale-[1.01] focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="dp-glass-card group flex min-h-[72px] items-start gap-3.5 rounded-xl border p-3.5 text-left backdrop-blur-xl hover:scale-[1.008] focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     <div
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 group-hover:scale-105"
                       style={{
                         borderColor: 'var(--border-hairline)',
-                        backgroundColor: 'var(--accent-soft)',
+                        backgroundColor: card.tint,
                         color: 'var(--accent-text)',
                       }}
                     >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div
-                        className="truncate text-[13px] font-semibold leading-snug"
+                        className="text-[13.5px] font-semibold leading-snug"
                         style={{ color: 'var(--text-primary)' }}
                       >
                         {card.title}
                       </div>
                       <p
-                        className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug"
+                        className="mt-0.5 text-[11.5px] leading-snug"
                         style={{ color: 'var(--text-secondary)' }}
                       >
                         {card.desc}
@@ -206,9 +209,10 @@ export function DropzoneEmpty({
           </section>
         </div>
 
-        {/* Right Column: Interactive Animated Visual Showcases & 1-Click Sample Launchers */}
+        {/* Right Column: High-Craft Studio Previews & 1-Click Sample Launchers */}
         <HeroShowcase
           locale={locale}
+          loadingSample={loadingSample}
           onOpenBgTool={() => onQuickStart('bg')}
           onOpenVideoTool={() => onQuickStart('video')}
           onTrySamplePhoto={onTrySamplePhoto}

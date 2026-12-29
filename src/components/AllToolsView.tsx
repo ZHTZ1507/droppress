@@ -69,7 +69,7 @@ export function AllToolsView({ locale, t, onSelectTool }: AllToolsViewProps) {
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTool(item.id)}
-                className="dp-dropzone-card group flex min-h-[84px] items-start gap-3.5 rounded-2xl border p-4 text-left transition-all"
+                className="dp-glass-card group flex min-h-[84px] items-start gap-3.5 rounded-2xl border p-4 text-left backdrop-blur-xl hover:scale-[1.008]"
               >
                 <div
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border"
