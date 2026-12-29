@@ -22,9 +22,15 @@ function pickSupportedVideoMime(includeAudio: boolean, preferHardware = true): s
       ? ['video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
       : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4', 'video/webm'];
 
-  if (typeof MediaRecorder === 'undefined') return '';
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return '';
+  }
   for (const mime of candidates) {
-    if (MediaRecorder.isTypeSupported(mime)) return mime;
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
+    } catch {
+      // ignore unsupported query error on older mobile browsers
+    }
   }
   return '';
 }
@@ -105,10 +111,32 @@ export async function shrinkVideoFile(
     );
   }
 
-  if (typeof MediaRecorder === 'undefined') {
-    throw new Error(
-      'Your browser does not support native MediaRecorder encoding. Try Chrome, Edge, or Firefox.'
+  const fallbackToGif = async (reason: string): Promise<ProcessedOutput> => {
+    const gifOut = await convertVideoToAnimatedGif(file, {
+      startSec: settings.trimStart,
+      endSec: settings.trimEnd,
+      fps: Math.min(8, Math.max(4, settings.fps || 8)),
+      maxWidth: settings.maxHeight ? Math.min(480, Math.round(settings.maxHeight * 0.75)) : 360,
+      onProgress,
+    });
+    return {
+      ...gifOut,
+      note: `${gifOut.note} Used local frame/GIF fallback because ${reason}.`,
+      durationMs: Math.round(performance.now() - started),
+    };
+  };
+
+  const probeCanvas = document.createElement('canvas');
+  const canCaptureCanvas = typeof probeCanvas.captureStream === 'function';
+  if (typeof MediaRecorder === 'undefined' || !canCaptureCanvas) {
+    return fallbackToGif(
+      typeof MediaRecorder === 'undefined'
+        ? 'MediaRecorder is unavailable on this browser'
+        : 'canvas video stream capture is unavailable on this browser'
     );
+  }
+  if (!pickSupportedVideoMime(false, settings.preferHardwareAccel ?? true) && !pickSupportedVideoMime(true, settings.preferHardwareAccel ?? true)) {
+    return fallbackToGif('no supported native video recording codec was reported by this browser');
   }
 
   const url = URL.createObjectURL(file);
@@ -202,7 +230,8 @@ export async function shrinkVideoFile(
     const preferHw = settings.preferHardwareAccel ?? true;
     const mimeType = pickSupportedVideoMime(hasAudioTrack, preferHw);
     if (!mimeType) {
-      throw new Error('No supported video recording codec found in this browser.');
+      cleanup();
+      return fallbackToGif('no compatible native audio+video codec is available on this browser');
     }
 
     const chunks: BlobPart[] = [];
