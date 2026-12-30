@@ -18,6 +18,14 @@ export interface MeshArrays {
   colors: Float32Array; // sRGB 0..1 per vertex
   uvs: Float32Array;
   indices: Uint32Array;
+  uvBounds?: {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+    gridW: number;
+    gridH: number;
+  };
 }
 
 export interface VoxelBlock {
@@ -75,6 +83,59 @@ export function blurHeightfield(
         count++;
       }
       out[y * width + x] = sum / count;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Separable Gaussian heightfield blur for silky organic 3D surface sculpting
+ * without high-frequency spikes or square box-filter artifacts.
+ */
+export function blurHeightfieldGaussian(
+  heights: Float32Array,
+  width: number,
+  height: number,
+  radius: number
+): Float32Array {
+  const r = Math.max(0, Math.min(8, Math.round(radius)));
+  if (r === 0 || width <= 1 || height <= 1) return new Float32Array(heights);
+
+  const sigma = Math.max(0.65, r * 0.55);
+  const kSize = r * 2 + 1;
+  const kernel = new Float32Array(kSize);
+  let kSum = 0;
+  for (let i = -r; i <= r; i++) {
+    const w = Math.exp(-(i * i) / (2 * sigma * sigma));
+    kernel[i + r] = w;
+    kSum += w;
+  }
+  for (let i = 0; i < kSize; i++) kernel[i] /= kSum;
+
+  const tmp = new Float32Array(heights.length);
+  const out = new Float32Array(heights.length);
+
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) {
+      let acc = 0;
+      for (let i = -r; i <= r; i++) {
+        const xx = x + i < 0 ? 0 : x + i >= width ? width - 1 : x + i;
+        acc += heights[rowOff + xx] * kernel[i + r];
+      }
+      tmp[rowOff + x] = acc;
+    }
+  }
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let acc = 0;
+      for (let i = -r; i <= r; i++) {
+        const yy = y + i < 0 ? 0 : y + i >= height ? height - 1 : y + i;
+        acc += tmp[yy * width + x] * kernel[i + r];
+      }
+      out[y * width + x] = acc;
     }
   }
 

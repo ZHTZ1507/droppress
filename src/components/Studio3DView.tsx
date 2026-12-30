@@ -3,10 +3,12 @@ import {
   Camera,
   Cloud,
   Download,
+  Film,
   Grid,
   ImagePlus,
   Layers,
   Loader2,
+  Maximize2,
   Move,
   Palette,
   Plus,
@@ -30,6 +32,7 @@ import {
 import { formatBytes } from '../lib/format';
 import { fmt } from '../lib/i18n';
 import type { SupportedLocale } from '../lib/i18nTypes';
+import type { ToolModule } from '../lib/smartRouter';
 import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
 import { STUDIO3D_EXTRA_LOCALES } from '../lib/studio3dExtraLocales';
 import {
@@ -43,6 +46,7 @@ import {
   DEFAULT_MATERIAL,
   DEFAULT_TRANSFORM,
   LIGHTING_PRESETS,
+  MATERIAL_PRESETS,
   PRIMITIVE_OPTIONS,
   computeAutoFitScale,
   formatCountCompact,
@@ -50,6 +54,7 @@ import {
   is3DModelFile,
   replaceFileExt,
   type LightingPresetId,
+  type MaterialPresetId,
   type MaterialState,
   type MeshStats,
   type PrimitiveKind,
@@ -64,12 +69,16 @@ import {
 } from '../lib/threeStudioGenerators';
 import type { SaveVaultFileInput } from '../lib/vaultDb';
 import { triggerDownload } from '../lib/zipExporter';
+import { ConfettiBurst } from './ConfettiBurst';
+import { SendToMenu } from './SendToMenu';
 
 interface Studio3DViewProps {
   locale?: SupportedLocale;
   initialFile?: { file: File; token: number } | null;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
   onSaveToVault?: (input: SaveVaultFileInput) => Promise<unknown>;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
+  onRecordSavings?: (originalBytes: number, outputBytes: number, celebrate?: boolean) => void;
 }
 
 interface ThreeRuntime {
@@ -78,6 +87,8 @@ interface ThreeRuntime {
   camera: import('three').PerspectiveCamera;
   renderer: import('three').WebGLRenderer;
   controls: import('three/examples/jsm/controls/OrbitControls.js').OrbitControls;
+  transformControls: import('three/examples/jsm/controls/TransformControls.js').TransformControls;
+  gizmoHelper: import('three').Object3D;
   grid: import('three').GridHelper;
   shadowPlane: import('three').Mesh;
   hemiLight: import('three').HemisphereLight;
@@ -104,6 +115,28 @@ function detectSoftwareGl(): boolean {
   }
 }
 
+function disposeMaterialSet(
+  THREE: typeof import('three'),
+  matOrArr: import('three').Material | import('three').Material[] | undefined,
+  disposedMats: Set<import('three').Material>,
+  disposedTex: Set<import('three').Texture>
+): void {
+  if (!matOrArr) return;
+  const mats = Array.isArray(matOrArr) ? matOrArr : [matOrArr];
+  for (const mat of mats) {
+    if (disposedMats.has(mat)) continue;
+    disposedMats.add(mat);
+    const record = mat as unknown as Record<string, unknown>;
+    for (const val of Object.values(record)) {
+      if (val instanceof THREE.Texture && !disposedTex.has(val)) {
+        disposedTex.add(val);
+        val.dispose();
+      }
+    }
+    mat.dispose();
+  }
+}
+
 function disposeObject3D(
   THREE: typeof import('three'),
   root: import('three').Object3D
@@ -118,22 +151,14 @@ function disposeObject3D(
       disposedGeos.add(mesh.geometry);
       mesh.geometry.dispose();
     }
-    const mats = Array.isArray(mesh.material)
-      ? mesh.material
-      : mesh.material
-        ? [mesh.material]
-        : [];
-    for (const mat of mats) {
-      if (disposedMats.has(mat)) continue;
-      disposedMats.add(mat);
-      const record = mat as unknown as Record<string, unknown>;
-      for (const val of Object.values(record)) {
-        if (val instanceof THREE.Texture && !disposedTex.has(val)) {
-          disposedTex.add(val);
-          val.dispose();
-        }
-      }
-      mat.dispose();
+    disposeMaterialSet(THREE, mesh.material, disposedMats, disposedTex);
+    const orig = mesh.userData.__dpOriginalMat as
+      | import('three').Material
+      | import('three').Material[]
+      | undefined;
+    if (orig) {
+      disposeMaterialSet(THREE, orig, disposedMats, disposedTex);
+      delete mesh.userData.__dpOriginalMat;
     }
   });
 }
@@ -191,7 +216,10 @@ function groundAndCenterObject(
   obj.updateMatrixWorld(true);
 }
 
-function createSamplePrismSculpture(THREE: typeof import('three')): import('three').Group {
+function createSamplePrismSculpture(
+  THREE: typeof import('three'),
+  isSoftwareGl = false
+): import('three').Group {
   const group = new THREE.Group();
   group.name = 'DropPress_Prism_Showcase';
 
@@ -234,16 +262,24 @@ function createSamplePrismSculpture(THREE: typeof import('three')): import('thre
 
   const crystalGeo = new THREE.OctahedronGeometry(0.76, 0);
   crystalGeo.scale(0.86, 1.28, 0.86);
-  const crystalMat = new THREE.MeshPhysicalMaterial({
-    color: '#6366F1',
-    metalness: 0.18,
-    roughness: 0.08,
-    transmission: 0.55,
-    thickness: 0.9,
-    ior: 1.48,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-  });
+  const crystalMat = isSoftwareGl
+    ? new THREE.MeshStandardMaterial({
+        color: '#6366F1',
+        metalness: 0.28,
+        roughness: 0.12,
+        transparent: true,
+        opacity: 0.76,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: '#6366F1',
+        metalness: 0.18,
+        roughness: 0.08,
+        transmission: 0.55,
+        thickness: 0.9,
+        ior: 1.48,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+      });
   const crystal = new THREE.Mesh(crystalGeo, crystalMat);
   crystal.name = 'Prism_Crystal';
   crystal.position.y = 1.42;
@@ -342,6 +378,8 @@ export function Studio3DView({
   initialFile,
   onNotify,
   onSaveToVault,
+  onSendTo,
+  onRecordSavings,
 }: Studio3DViewProps) {
   const s3d = STUDIO3D_LOCALES[locale];
   const sx = STUDIO3D_EXTRA_LOCALES[locale];
@@ -360,16 +398,25 @@ export function Studio3DView({
   const sourceImageNameRef = useRef<string>('colorful-logo.png');
   const customFontBufferRef = useRef<ArrayBuffer | null>(null);
   const rebuildTimerRef = useRef<number | null>(null);
+  const suppressTransformSyncRef = useRef(false);
+  const isDraggingGizmoRef = useRef(false);
+  const gizmoModeRef = useRef<'off' | 'translate' | 'rotate' | 'scale'>('off');
+  const recordingRef = useRef(false);
 
   const [ready, setReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recordingWebm, setRecordingWebm] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [activeTab, setActiveTab] = useState<'scene' | 'image3d' | 'text3d' | 'export'>('scene');
+  const [burstKey, setBurstKey] = useState(0);
+  const [lastPngExport, setLastPngExport] = useState<{ blob: Blob; filename: string } | null>(null);
 
   const [lightingId, setLightingId] = useState<LightingPresetId>('obsidian-rim');
   const [showGrid, setShowGrid] = useState(true);
   const [autoSpin, setAutoSpin] = useState(true);
+  const [gizmoMode, setGizmoMode] = useState<'off' | 'translate' | 'rotate' | 'scale'>('off');
+  const [materialPreset, setMaterialPreset] = useState<MaterialPresetId>('original');
   const [modelName, setModelName] = useState('prism-showcase.glb');
   const [stats, setStats] = useState<MeshStats>({
     meshes: 0,
@@ -413,6 +460,7 @@ export function Studio3DView({
   const [textCurvedArc, setTextCurvedArc] = useState(false);
 
   spinRef.current = autoSpin;
+  gizmoModeRef.current = gizmoMode;
 
   const localizedLightLabel = (id: LightingPresetId): string => {
     if (id === 'obsidian-rim') return s3d.lightObsidian;
@@ -450,6 +498,8 @@ export function Studio3DView({
   const clearModelRoot = useCallback(() => {
     const rt = runtimeRef.current;
     if (!rt) return;
+    rt.transformControls.detach();
+    rt.gizmoHelper.visible = false;
     disposeObject3D(rt.THREE, rt.modelRoot);
     while (rt.modelRoot.children.length > 0) {
       rt.modelRoot.remove(rt.modelRoot.children[0]);
@@ -506,9 +556,10 @@ export function Studio3DView({
     const rt = runtimeRef.current;
     if (!rt) return;
     clearModelRoot();
-    const sculpture = createSamplePrismSculpture(rt.THREE);
+    const sculpture = createSamplePrismSculpture(rt.THREE, rt.isSoftwareGl);
     rt.modelRoot.add(sculpture);
     setTransform(DEFAULT_TRANSFORM);
+    setMaterialPreset('original');
     setHasCustomImported(false);
     setModelName('prism-showcase.glb');
     syncStats();
@@ -527,11 +578,13 @@ export function Studio3DView({
 
     (async () => {
       try {
-        const [THREE, { OrbitControls }, { RoomEnvironment }] = await Promise.all([
-          import('three'),
-          import('three/examples/jsm/controls/OrbitControls.js'),
-          import('three/examples/jsm/environments/RoomEnvironment.js'),
-        ]);
+        const [THREE, { OrbitControls }, { TransformControls }, { RoomEnvironment }] =
+          await Promise.all([
+            import('three'),
+            import('three/examples/jsm/controls/OrbitControls.js'),
+            import('three/examples/jsm/controls/TransformControls.js'),
+            import('three/examples/jsm/environments/RoomEnvironment.js'),
+          ]);
         if (cancelled) return;
 
         const isSoftwareGl = detectSoftwareGl();
@@ -545,6 +598,7 @@ export function Studio3DView({
         const renderer = new THREE.WebGLRenderer({
           antialias: !isSoftwareGl,
           alpha: true,
+          preserveDrawingBuffer: true,
           powerPreference: 'high-performance',
         });
         renderer.setSize(width, height);
@@ -622,31 +676,6 @@ export function Studio3DView({
         let renderDirty = false;
         let disposed = false;
 
-        const afterDraw = (cb: () => void) => {
-          if (disposed) return;
-          const gl = renderer.getContext() as WebGL2RenderingContext;
-          if (!gl?.fenceSync) {
-            frameId = window.setTimeout(cb, 80);
-            return;
-          }
-          const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-          gl.flush();
-          const poll = () => {
-            if (disposed) {
-              if (sync) gl.deleteSync(sync);
-              return;
-            }
-            const status = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-            if (status === gl.UNSIGNALED) {
-              frameId = window.setTimeout(poll, 8);
-            } else {
-              if (sync) gl.deleteSync(sync);
-              frameId = window.setTimeout(cb, 80);
-            }
-          };
-          frameId = window.setTimeout(poll, 8);
-        };
-
         const requestRender = () => {
           if (disposed) return;
           if (renderBusy) {
@@ -663,8 +692,11 @@ export function Studio3DView({
               renderBusy = false;
               if (renderDirty && !disposed) requestRender();
             };
-            if (isSoftwareGl) afterDraw(done);
-            else done();
+            if (isSoftwareGl) {
+              frameId = window.setTimeout(done, 45);
+            } else {
+              done();
+            }
           });
         };
 
@@ -672,12 +704,19 @@ export function Studio3DView({
         controls.addEventListener('change', onControlsChange);
         cleanupFns.push(() => controls.removeEventListener('change', onControlsChange));
 
+        const transformControls = new TransformControls(camera, renderer.domElement);
+        const gizmoHelper = transformControls.getHelper();
+        gizmoHelper.visible = false;
+        scene.add(gizmoHelper);
+
         const rt: ThreeRuntime = {
           THREE,
           scene,
           camera,
           renderer,
           controls,
+          transformControls,
+          gizmoHelper,
           grid,
           shadowPlane,
           hemiLight,
@@ -690,6 +729,46 @@ export function Studio3DView({
           requestRender,
         };
         runtimeRef.current = rt;
+
+        const onGizmoDraggingChanged = (event: { value?: unknown }) => {
+          const dragging = Boolean(event.value);
+          isDraggingGizmoRef.current = dragging;
+          controls.enabled = !dragging;
+        };
+        const onGizmoChange = () => requestRender();
+        const onGizmoObjectChange = () => {
+          const rad2deg = THREE.MathUtils.radToDeg;
+          suppressTransformSyncRef.current = true;
+          const avgScale = Number(
+            (
+              (Math.abs(modelRoot.scale.x) +
+                Math.abs(modelRoot.scale.y) +
+                Math.abs(modelRoot.scale.z)) /
+              3
+            ).toFixed(2)
+          );
+          setTransform({
+            posX: Number(modelRoot.position.x.toFixed(2)),
+            posY: Number(modelRoot.position.y.toFixed(2)),
+            posZ: Number(modelRoot.position.z.toFixed(2)),
+            rotX: Math.round(rad2deg(modelRoot.rotation.x)),
+            rotY: Math.round(rad2deg(modelRoot.rotation.y)),
+            rotZ: Math.round(rad2deg(modelRoot.rotation.z)),
+            scale: Math.max(0.2, Math.min(3.5, avgScale)),
+          });
+          requestRender();
+        };
+        transformControls.addEventListener('dragging-changed', onGizmoDraggingChanged);
+        transformControls.addEventListener('change', onGizmoChange);
+        transformControls.addEventListener('objectChange', onGizmoObjectChange);
+        cleanupFns.push(() => {
+          transformControls.removeEventListener('dragging-changed', onGizmoDraggingChanged);
+          transformControls.removeEventListener('change', onGizmoChange);
+          transformControls.removeEventListener('objectChange', onGizmoObjectChange);
+          transformControls.detach();
+          scene.remove(gizmoHelper);
+          transformControls.dispose();
+        });
 
         resizeObserver = new ResizeObserver((entries) => {
           const entry = entries[0];
@@ -704,7 +783,7 @@ export function Studio3DView({
         resizeObserver.observe(container);
 
         applyLightingPreset('obsidian-rim');
-        const initialSculpture = createSamplePrismSculpture(THREE);
+        const initialSculpture = createSamplePrismSculpture(THREE, isSoftwareGl);
         modelRoot.add(initialSculpture);
         setStats(computeStats(THREE, modelRoot));
 
@@ -718,7 +797,14 @@ export function Studio3DView({
           if (disposed) return;
           const dt = Math.min(0.05, (now - lastTime) / 1000);
           lastTime = now;
-          if (!isSoftwareGl && spinRef.current && modelRoot.children.length > 0) {
+          if (
+            !isSoftwareGl &&
+            !recordingRef.current &&
+            gizmoModeRef.current === 'off' &&
+            !isDraggingGizmoRef.current &&
+            spinRef.current &&
+            modelRoot.children.length > 0
+          ) {
             modelRoot.rotation.y += dt * 0.42;
             controls.update();
             renderer.render(scene, camera);
@@ -781,6 +867,10 @@ export function Studio3DView({
   }, [showGrid]);
 
   useEffect(() => {
+    if (suppressTransformSyncRef.current) {
+      suppressTransformSyncRef.current = false;
+      return;
+    }
     const rt = runtimeRef.current;
     if (!rt) return;
     const deg = rt.THREE.MathUtils.degToRad;
@@ -789,6 +879,130 @@ export function Studio3DView({
     rt.modelRoot.scale.setScalar(transform.scale);
     rt.requestRender();
   }, [transform]);
+
+  // Attach/detach interactive TransformControls & bind W / E / R shortcuts
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt || !ready) return;
+    if (gizmoMode === 'off' || rt.modelRoot.children.length === 0 || recordingWebm) {
+      rt.transformControls.detach();
+      rt.gizmoHelper.visible = false;
+    } else {
+      rt.transformControls.setMode(gizmoMode);
+      rt.transformControls.attach(rt.modelRoot);
+      rt.gizmoHelper.visible = true;
+    }
+    rt.requestRender();
+  }, [gizmoMode, ready, stats.meshes, recordingWebm]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'w') setGizmoMode('translate');
+      else if (key === 'e') setGizmoMode('rotate');
+      else if (key === 'r') setGizmoMode('scale');
+      else if (key === 'escape') setGizmoMode('off');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const applyMaterialPreset = useCallback(
+    (presetId: MaterialPresetId) => {
+      setMaterialPreset(presetId);
+      const rt = runtimeRef.current;
+      if (!rt) return;
+      const spec = MATERIAL_PRESETS[presetId];
+
+      rt.modelRoot.traverse((obj) => {
+        const m = obj as import('three').Mesh;
+        if (!m.isMesh) return;
+        if (!m.userData.__dpOriginalMat) {
+          m.userData.__dpOriginalMat = m.material;
+        }
+        const originalMat = m.userData.__dpOriginalMat as
+          | import('three').Material
+          | import('three').Material[];
+
+        if (presetId === 'original') {
+          if (m.material !== originalMat) {
+            const oldArr = Array.isArray(m.material) ? m.material : [m.material];
+            for (const om of oldArr) om.dispose();
+            m.material = originalMat;
+          }
+          const origArr = Array.isArray(m.material) ? m.material : [m.material];
+          for (const om of origArr) {
+            if ('wireframe' in om) {
+              (om as import('three').MeshStandardMaterial).wireframe = material.wireframe;
+            }
+          }
+          return;
+        }
+
+        if (m.material !== originalMat) {
+          const oldArr = Array.isArray(m.material) ? m.material : [m.material];
+          for (const om of oldArr) om.dispose();
+        }
+
+        if (presetId === 'frosted-glass' && !rt.isSoftwareGl) {
+          m.material = new rt.THREE.MeshPhysicalMaterial({
+            color: spec.color,
+            metalness: spec.metalness,
+            roughness: spec.roughness,
+            emissive: spec.emissive,
+            emissiveIntensity: spec.emissiveIntensity,
+            transmission: 0.9,
+            thickness: 0.65,
+            ior: 1.45,
+            clearcoat: 0.6,
+            wireframe: material.wireframe,
+          });
+        } else if (presetId === 'frosted-glass') {
+          m.material = new rt.THREE.MeshStandardMaterial({
+            color: spec.color,
+            metalness: spec.metalness,
+            roughness: spec.roughness,
+            emissive: spec.emissive,
+            emissiveIntensity: spec.emissiveIntensity,
+            transparent: true,
+            opacity: 0.45,
+            wireframe: material.wireframe,
+          });
+        } else {
+          m.material = new rt.THREE.MeshStandardMaterial({
+            color: spec.color,
+            metalness: spec.metalness,
+            roughness: spec.roughness,
+            emissive: spec.emissive,
+            emissiveIntensity: spec.emissiveIntensity,
+            wireframe: material.wireframe,
+          });
+        }
+      });
+
+      setMaterial((prev) => ({
+        ...prev,
+        color: spec.color,
+        metalness: spec.metalness,
+        roughness: spec.roughness,
+        emissive: spec.emissive,
+        emissiveIntensity: spec.emissiveIntensity,
+      }));
+      rt.requestRender();
+    },
+    [material.wireframe]
+  );
 
   const applyMaterialPatch = useCallback(
     (patch: Partial<MaterialState>, forceAll = false) => {
@@ -871,6 +1085,7 @@ export function Studio3DView({
         groundAndCenterObject(rt.THREE, obj3d, 2.35);
         rt.modelRoot.add(obj3d);
         setTransform({ ...DEFAULT_TRANSFORM, posY: 0.14 });
+        setMaterialPreset('original');
         setHasCustomImported(true);
         setModelName(replaceFileExt(sourceName, 'glb'));
         syncStats();
@@ -880,6 +1095,8 @@ export function Studio3DView({
         rt.controls.update();
         rt.requestRender();
         if (!silent) {
+          setBurstKey((k) => k + 1);
+          onRecordSavings?.(1, 1, true);
           onNotify(
             'success',
             fmt(s3d.toastImgConverted, { mode: localizedImgModeName(mode), name: sourceName })
@@ -982,7 +1199,7 @@ export function Studio3DView({
         srcFile = new File([blob], sourceImageNameRef.current, { type: 'image/png' });
       }
       const { removeBackgroundWithAI } = await import('../lib/bgRemoval');
-      const result = await removeBackgroundWithAI(srcFile, undefined, 'isnet_quint8');
+      const result = await removeBackgroundWithAI(srcFile, undefined, 'briaai/RMBG-1.4');
       const bitmap = await createImageBitmap(result.blob);
       const cutCanvas = document.createElement('canvas');
       cutCanvas.width = bitmap.width;
@@ -1082,12 +1299,13 @@ export function Studio3DView({
       setBusy(true);
       try {
         const bp = parsePromptToBlueprint(prompt);
-        const built = buildProceduralObject(rt.THREE, bp);
+        const built = buildProceduralObject(rt.THREE, bp, { isSoftwareGl: rt.isSoftwareGl });
         if (!append) {
           clearModelRoot();
           groundAndCenterObject(rt.THREE, built, 2.55);
           rt.modelRoot.add(built);
           setTransform(DEFAULT_TRANSFORM);
+          setMaterialPreset('original');
           setModelName(`${bp.kind}-3d.glb`);
           const fitBox = new rt.THREE.Box3().setFromObject(rt.modelRoot);
           const fitCenter = fitBox.getCenter(new rt.THREE.Vector3());
@@ -1102,6 +1320,8 @@ export function Studio3DView({
         setHasCustomImported(true);
         syncStats();
         rt.requestRender();
+        setBurstKey((k) => k + 1);
+        onRecordSavings?.(1, 1, true);
         onNotify('success', fmt(sx.toastObjBuilt, { label: bp.label }));
       } catch (err) {
         onNotify('error', err instanceof Error ? err.message : s3d.toastTextErr);
@@ -1170,6 +1390,7 @@ export function Studio3DView({
           textObj.position.y += 0.35;
           rt.modelRoot.add(textObj);
           setTransform(DEFAULT_TRANSFORM);
+          setMaterialPreset('original');
           setModelName(`${textValue.trim().slice(0, 14).replace(/[^a-zA-Z0-9_-]/g, '_') || 'text3d'}.glb`);
           rt.camera.position.set(0.95, 1.35, 4.05);
           rt.controls.target.set(0, 0.85, 0);
@@ -1182,6 +1403,8 @@ export function Studio3DView({
         setHasCustomImported(true);
         syncStats();
         rt.requestRender();
+        setBurstKey((k) => k + 1);
+        onRecordSavings?.(1, 1, true);
         onNotify('success', fmt(s3d.toastTextGenerated, { text: textValue.trim() }));
       } catch (err) {
         onNotify('error', err instanceof Error ? err.message : s3d.toastTextErr);
@@ -1241,6 +1464,7 @@ export function Studio3DView({
       groundAndCenterObject(rt.THREE, mesh, 1.9);
       rt.modelRoot.add(mesh);
       setTransform(DEFAULT_TRANSFORM);
+      setMaterialPreset('original');
       setHasCustomImported(false);
       setModelName(`${kind}-model.glb`);
       syncStats();
@@ -1316,6 +1540,7 @@ export function Studio3DView({
         groundAndCenterObject(THREE, loadedRoot, 2.2);
         rt.modelRoot.add(loadedRoot);
         setTransform(DEFAULT_TRANSFORM);
+        setMaterialPreset('original');
         setHasCustomImported(true);
         setModelName(file.name);
         syncStats();
@@ -1342,8 +1567,15 @@ export function Studio3DView({
   useEffect(() => {
     if (!ready || !initialFile || initialFile.token === lastInitialTokenRef.current) return;
     lastInitialTokenRef.current = initialFile.token;
-    void handleLoadModelFile(initialFile.file);
-  }, [handleLoadModelFile, initialFile, ready]);
+    if (
+      initialFile.file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(initialFile.file.name)
+    ) {
+      void handleLoadImageFor3D(initialFile.file);
+    } else {
+      void handleLoadModelFile(initialFile.file);
+    }
+  }, [handleLoadImageFor3D, handleLoadModelFile, initialFile, ready]);
 
   const handleResetCamera = useCallback(() => {
     const rt = runtimeRef.current;
@@ -1359,6 +1591,8 @@ export function Studio3DView({
       const url = URL.createObjectURL(blob);
       triggerDownload(url, filename);
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setBurstKey((k) => k + 1);
+      onRecordSavings?.(blob.size, blob.size, true);
       if (onSaveToVault) {
         await onSaveToVault({
           file: blob,
@@ -1369,7 +1603,7 @@ export function Studio3DView({
       }
       onNotify('success', fmt(s3d.toastExported, { name: filename, size: formatBytes(blob.size) }));
     },
-    [onNotify, onSaveToVault, s3d.navTitle, s3d.toastExported]
+    [onNotify, onRecordSavings, onSaveToVault, s3d.navTitle, s3d.toastExported]
   );
 
   const handleExportGlb = useCallback(async () => {
@@ -1436,18 +1670,22 @@ export function Studio3DView({
     const prevFog = rt.scene.fog;
     const prevGrid = rt.grid.visible;
     const prevShadow = rt.shadowPlane.visible;
+    const prevGizmo = rt.gizmoHelper.visible;
     try {
       rt.scene.background = null;
       rt.scene.fog = null;
       rt.grid.visible = false;
       rt.shadowPlane.visible = false;
+      rt.gizmoHelper.visible = false;
       rt.renderer.setClearColor(0x000000, 0);
       rt.renderer.render(rt.scene, rt.camera);
       const blob = await new Promise<Blob | null>((resolve) =>
         rt.renderer.domElement.toBlob((b) => resolve(b), 'image/png')
       );
       if (!blob) throw new Error('PNG snapshot failed.');
-      await saveExportedBlob(blob, replaceFileExt(modelName, 'png'));
+      const pngName = replaceFileExt(modelName, 'png');
+      setLastPngExport({ blob, filename: pngName });
+      await saveExportedBlob(blob, pngName);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'PNG snapshot failed.');
     } finally {
@@ -1455,10 +1693,118 @@ export function Studio3DView({
       rt.scene.fog = prevFog;
       rt.grid.visible = prevGrid;
       rt.shadowPlane.visible = prevShadow;
+      rt.gizmoHelper.visible = prevGizmo;
       rt.requestRender();
       setBusy(false);
     }
   }, [modelName, onNotify, saveExportedBlob]);
+
+  const handleRecordTurntableWebm = useCallback(async () => {
+    const rt = runtimeRef.current;
+    if (!rt || rt.modelRoot.children.length === 0) return;
+    const canvas = rt.renderer.domElement as HTMLCanvasElement & {
+      captureStream?: (fps?: number) => MediaStream;
+    };
+    if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
+      onNotify('error', sx.toastWebmUnsupported);
+      return;
+    }
+
+    const mimeCandidates = ['video/webm;codecs=vp8', 'video/webm', 'video/webm;codecs=vp9'];
+    const mimeType =
+      mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? '';
+
+    setBusy(true);
+    setRecordingWebm(true);
+    recordingRef.current = true;
+    const prevGizmoVis = rt.gizmoHelper.visible;
+    const startRotY = rt.modelRoot.rotation.y;
+    rt.gizmoHelper.visible = false;
+
+    let stream: MediaStream | null = null;
+    try {
+      rt.controls.update();
+      rt.renderer.render(rt.scene, rt.camera);
+      stream = canvas.captureStream(30);
+      const videoTrack = stream.getVideoTracks()[0] as
+        | (MediaStreamTrack & { requestFrame?: () => void })
+        | undefined;
+      const recorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType, videoBitsPerSecond: 3_500_000 } : undefined
+      );
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const stopped = new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+
+      recorder.start(100);
+      const totalFrames = 60;
+      const frameIntervalMs = 28;
+      for (let i = 0; i <= totalFrames; i++) {
+        rt.modelRoot.rotation.y = startRotY + (i / totalFrames) * Math.PI * 2;
+        rt.controls.update();
+        rt.renderer.render(rt.scene, rt.camera);
+        videoTrack?.requestFrame?.();
+        await new Promise<void>((r) =>
+          window.requestAnimationFrame(() => window.setTimeout(r, frameIntervalMs))
+        );
+      }
+
+      if (recorder.state === 'recording') {
+        try {
+          recorder.requestData();
+        } catch {
+          // Some browsers flush automatically on stop()
+        }
+        await new Promise<void>((r) => window.setTimeout(r, 80));
+        recorder.stop();
+      }
+      await stopped;
+
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
+      if (blob.size === 0) {
+        throw new Error(sx.toastWebmUnsupported);
+      }
+      const webmName = replaceFileExt(modelName, 'webm');
+      const url = URL.createObjectURL(blob);
+      triggerDownload(url, webmName);
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setBurstKey((k) => k + 1);
+      onRecordSavings?.(blob.size, blob.size, true);
+      if (onSaveToVault) {
+        await onSaveToVault({
+          file: blob,
+          name: webmName,
+          role: 'enhanced',
+          toolUsed: s3d.navTitle,
+        });
+      }
+      onNotify('success', fmt(sx.toastWebmExported, { name: webmName, size: formatBytes(blob.size) }));
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : sx.toastWebmUnsupported);
+    } finally {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      rt.modelRoot.rotation.y = startRotY;
+      rt.gizmoHelper.visible = prevGizmoVis;
+      recordingRef.current = false;
+      setRecordingWebm(false);
+      setBusy(false);
+      rt.requestRender();
+    }
+  }, [
+    modelName,
+    onNotify,
+    onRecordSavings,
+    onSaveToVault,
+    s3d.navTitle,
+    sx.toastWebmExported,
+    sx.toastWebmUnsupported,
+  ]);
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -1558,8 +1904,8 @@ export function Studio3DView({
             </div>
           )}
 
-          {/* Minimal Top-Left Spec Overlay */}
-          <div className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-2">
+          {/* Minimal Top Spec & Interactive Gizmo Overlay */}
+          <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start justify-between gap-2">
             <div
               className="rounded-lg border px-2.5 py-1.5 text-[11px]"
               style={{
@@ -1574,6 +1920,41 @@ export function Studio3DView({
                 {formatCountCompact(stats.triangles)} {s3d.trisLabel}
                 {stats.width > 0 ? ` · ${stats.width}×${stats.height}×${stats.depth}` : ''}
               </div>
+            </div>
+
+            <div
+              className="pointer-events-auto hidden items-center gap-1 rounded-xl border p-1 lg:flex"
+              style={{
+                backgroundColor: 'rgba(9, 13, 22, 0.88)',
+                borderColor: 'rgba(255, 255, 255, 0.12)',
+              }}
+              aria-label={sx.gizmoLabel}
+            >
+              {(
+                [
+                  { id: 'translate', label: `${sx.gizmoMove} W`, icon: Move },
+                  { id: 'rotate', label: `${sx.gizmoRotate} E`, icon: RotateCw },
+                  { id: 'scale', label: `${sx.gizmoScale} R`, icon: Maximize2 },
+                  { id: 'off', label: sx.gizmoOff, icon: null },
+                ] as const
+              ).map((tool) => {
+                const Icon = tool.icon;
+                const active = gizmoMode === tool.id;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onClick={() => setGizmoMode(tool.id)}
+                    aria-pressed={active}
+                    className={`touch-manipulation inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
+                      active ? 'bg-[#06B6D4]/25 text-[#67E8F9]' : 'text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    {Icon && <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                    <span>{tool.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1602,6 +1983,41 @@ export function Studio3DView({
                 <span>{localizedLightLabel(id)}</span>
               </button>
             ))}
+          </div>
+
+          <div
+            className="flex items-center gap-1 rounded-xl border p-1 lg:hidden"
+            style={{
+              backgroundColor: 'rgba(9, 13, 22, 0.88)',
+              borderColor: 'rgba(255, 255, 255, 0.12)',
+            }}
+            aria-label={sx.gizmoLabel}
+          >
+            {(
+              [
+                { id: 'translate', label: sx.gizmoMove, icon: Move },
+                { id: 'rotate', label: sx.gizmoRotate, icon: RotateCw },
+                { id: 'scale', label: sx.gizmoScale, icon: Maximize2 },
+                { id: 'off', label: sx.gizmoOff, icon: null },
+              ] as const
+            ).map((tool) => {
+              const Icon = tool.icon;
+              const active = gizmoMode === tool.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={() => setGizmoMode(tool.id)}
+                  aria-pressed={active}
+                  className={`touch-manipulation inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
+                    active ? 'bg-[#06B6D4]/25 text-[#67E8F9]' : 'text-[#94A3B8] hover:text-white'
+                  }`}
+                >
+                  {Icon && <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                  <span>{tool.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div
@@ -1661,7 +2077,8 @@ export function Studio3DView({
       </div>
 
       {/* Right: Studio Controls Rail (4 clean localized tabs) */}
-      <aside className="dp-sidebar flex w-full shrink-0 flex-col border-t lg:h-full lg:w-[348px] lg:overflow-y-auto lg:border-l lg:border-t-0">
+      <aside className="dp-sidebar relative flex w-full shrink-0 flex-col border-t lg:h-full lg:w-[348px] lg:overflow-y-auto lg:border-l lg:border-t-0">
+        <ConfettiBurst triggerKey={burstKey} />
         <div
           className="border-b p-3"
           style={{ borderColor: 'var(--border-hairline)' }}
@@ -1817,7 +2234,7 @@ export function Studio3DView({
                 ))}
               </div>
 
-              {/* Compact PBR Material Controls */}
+              {/* Compact PBR Material Controls + 6 Studio Material Finish Presets */}
               <div
                 className="space-y-2.5 rounded-xl border p-3"
                 style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--bg-canvas)' }}
@@ -1825,6 +2242,40 @@ export function Studio3DView({
                 <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
                   <Palette className="h-3.5 w-3.5" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
                   {s3d.materialTitle}
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                    {sx.matPresetLabel}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'original', label: sx.matOriginal },
+                        { id: 'brushed-gold', label: sx.matGold },
+                        { id: 'liquid-chrome', label: sx.matChrome },
+                        { id: 'frosted-glass', label: sx.matGlass },
+                        { id: 'cyber-neon', label: sx.matNeon },
+                        { id: 'clay', label: sx.matClay },
+                      ] as const
+                    ).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        disabled={!ready || stats.meshes === 0}
+                        onClick={() => applyMaterialPreset(preset.id)}
+                        className={`dp-surface-btn touch-manipulation min-h-[34px] truncate rounded-lg border px-2 text-[11px] font-medium disabled:opacity-45 ${
+                          materialPreset === preset.id ? 'dp-accent-soft-row' : ''
+                        }`}
+                        style={
+                          materialPreset === preset.id
+                            ? { borderColor: 'var(--accent-border)', color: 'var(--accent-text)' }
+                            : undefined
+                        }
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1 text-[11px]">
@@ -2602,6 +3053,35 @@ export function Studio3DView({
                 <Camera className="h-3.5 w-3.5" aria-hidden="true" />
                 {s3d.exportPng}
               </button>
+              <button
+                type="button"
+                disabled={busy || !ready || stats.meshes === 0}
+                onClick={() => void handleRecordTurntableWebm()}
+                className="dp-surface-btn touch-manipulation inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border px-2 text-[12px] font-semibold disabled:opacity-45"
+                style={{ color: 'var(--accent-text)' }}
+              >
+                {recordingWebm ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Film className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span className="truncate">
+                  {recordingWebm ? sx.recordingWebm : sx.exportWebm}
+                </span>
+              </button>
+
+              {lastPngExport && onSendTo && (
+                <div className="flex justify-end pt-1">
+                  <SendToMenu
+                    file={lastPngExport.blob}
+                    filename={lastPngExport.filename}
+                    mimeType="image/png"
+                    excludeTool="studio3d"
+                    locale={locale}
+                    onSendTo={onSendTo}
+                  />
+                </div>
+              )}
 
               <div
                 className="mt-3 flex items-center justify-between border-t pt-3"

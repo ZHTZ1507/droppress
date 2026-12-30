@@ -4,10 +4,12 @@ import {
   applyBrushStroke,
   blurAlphaGaussian,
   compositeMattePipeline,
+  computeForegroundFootprint,
   computeInferenceDimensions,
   decontaminateEdges,
   erodeOrDilateAlpha,
   extractAlphaChannel,
+  refineAlphaGuided,
   upscaleAlphaBilinear,
 } from './alphaMatte.ts';
 
@@ -112,3 +114,46 @@ test('computeInferenceDimensions caps large 4K inputs while preserving aspect ra
   assert.equal(large.width, 1280);
   assert.equal(large.height, 720);
 });
+
+test('refineAlphaGuided sharpens blurred boundary along high-contrast RGB edge', () => {
+  const w = 12;
+  const h = 8;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  const softAlpha = new Uint8ClampedArray(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      const isFg = x >= 6;
+      rgba[idx * 4] = isFg ? 240 : 20;
+      rgba[idx * 4 + 1] = isFg ? 240 : 20;
+      rgba[idx * 4 + 2] = isFg ? 240 : 20;
+      rgba[idx * 4 + 3] = 255;
+      // Blurry transition around x=5..6
+      softAlpha[idx] = x < 5 ? 0 : x === 5 ? 90 : x === 6 ? 170 : 255;
+    }
+  }
+  const guided = refineAlphaGuided(rgba, softAlpha, w, h, 2, 0.002);
+  assert.ok(guided[4 * w + 6] > softAlpha[4 * w + 6], 'Foreground side of sharp luminance edge should snap closer to opaque');
+  assert.ok(guided[4 * w + 5] < softAlpha[4 * w + 5], 'Background side of sharp luminance edge should snap closer to transparent');
+  assert.equal(guided[4 * w + 11], 255);
+  assert.equal(guided[4 * w + 0], 0);
+});
+
+test('computeForegroundFootprint finds tight subject base and center', () => {
+  const w = 20;
+  const h = 20;
+  const alpha = new Uint8ClampedArray(w * h);
+  for (let y = 4; y <= 16; y++) {
+    for (let x = 6; x <= 14; x++) {
+      alpha[y * w + x] = 255;
+    }
+  }
+  const fp = computeForegroundFootprint(alpha, w, h, true);
+  assert.equal(fp.hasSubject, true);
+  assert.equal(fp.minX, 6);
+  assert.equal(fp.maxX, 14);
+  assert.equal(fp.footY, 16);
+  assert.equal(fp.centerX, 10);
+  assert.equal(fp.spanW, 9);
+});
+

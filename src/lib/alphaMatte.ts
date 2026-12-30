@@ -130,8 +130,205 @@ export function blurAlphaGaussian(
 }
 
 /**
+ * Fast O(N) separable sliding-window box filter for guided matting.
+ */
+function boxFilterFloat(
+  src: Float32Array,
+  width: number,
+  height: number,
+  radius: number
+): Float32Array {
+  const r = Math.max(1, Math.min(12, Math.round(radius)));
+  const horiz = new Float32Array(width * height);
+  const out = new Float32Array(width * height);
+
+  // Horizontal pass with prefix-sum sliding window
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    let sum = 0;
+    let count = 0;
+    const initEnd = Math.min(width - 1, r);
+    for (let x = 0; x <= initEnd; x++) {
+      sum += src[rowOff + x];
+      count++;
+    }
+    for (let x = 0; x < width; x++) {
+      if (x > 0) {
+        const addX = x + r;
+        if (addX < width) {
+          sum += src[rowOff + addX];
+          count++;
+        }
+        const remX = x - r - 1;
+        if (remX >= 0) {
+          sum -= src[rowOff + remX];
+          count--;
+        }
+      }
+      horiz[rowOff + x] = sum / Math.max(1, count);
+    }
+  }
+
+  // Vertical pass
+  for (let x = 0; x < width; x++) {
+    let sum = 0;
+    let count = 0;
+    const initEnd = Math.min(height - 1, r);
+    for (let y = 0; y <= initEnd; y++) {
+      sum += horiz[y * width + x];
+      count++;
+    }
+    for (let y = 0; y < height; y++) {
+      if (y > 0) {
+        const addY = y + r;
+        if (addY < height) {
+          sum += horiz[addY * width + x];
+          count++;
+        }
+        const remY = y - r - 1;
+        if (remY >= 0) {
+          sum -= horiz[remY * width + x];
+          count--;
+        }
+      }
+      out[y * width + x] = sum / Math.max(1, count);
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Full-resolution Guided Matting edge refinement (He et al. guided filter):
+ * Aligns upscaled soft neural alpha boundaries to crisp original RGB luminance edges
+ * so fine hair, fur, and product edges snap cleanly onto true pixel contours.
+ */
+export function refineAlphaGuided(
+  originalRgba: Uint8ClampedArray,
+  softAlpha: Uint8ClampedArray,
+  width: number,
+  height: number,
+  radius = 3,
+  eps = 0.0025
+): Uint8ClampedArray {
+  const n = width * height;
+  if (n <= 0 || width <= 2 || height <= 2) {
+    return new Uint8ClampedArray(softAlpha);
+  }
+
+  const I = new Float32Array(n);
+  const p = new Float32Array(n);
+  const II = new Float32Array(n);
+  const Ip = new Float32Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    const lum = (0.2126 * originalRgba[o] + 0.7152 * originalRgba[o + 1] + 0.0722 * originalRgba[o + 2]) / 255;
+    const pv = (softAlpha[i] ?? 0) / 255;
+    I[i] = lum;
+    p[i] = pv;
+    II[i] = lum * lum;
+    Ip[i] = lum * pv;
+  }
+
+  const meanI = boxFilterFloat(I, width, height, radius);
+  const meanP = boxFilterFloat(p, width, height, radius);
+  const meanII = boxFilterFloat(II, width, height, radius);
+  const meanIp = boxFilterFloat(Ip, width, height, radius);
+
+  const a = new Float32Array(n);
+  const b = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const covIp = meanIp[i] - meanI[i] * meanP[i];
+    const varI = Math.max(0, meanII[i] - meanI[i] * meanI[i]);
+    const ai = covIp / (varI + eps);
+    a[i] = ai;
+    b[i] = meanP[i] - ai * meanI[i];
+  }
+
+  const meanA = boxFilterFloat(a, width, height, radius);
+  const meanB = boxFilterFloat(b, width, height, radius);
+
+  const out = new Uint8ClampedArray(n);
+  for (let i = 0; i < n; i++) {
+    const pv = p[i];
+    const qv = Math.max(0, Math.min(1, meanA[i] * I[i] + meanB[i]));
+    // Keep confident core foreground & deep background untouched; snap semi-transparent boundary
+    const localTransition = 1 - Math.abs(meanP[i] * 2 - 1);
+    const blend = Math.max(0, Math.min(1, localTransition * 1.4));
+    const finalVal = pv * (1 - blend) + qv * blend;
+    out[i] = Math.max(0, Math.min(255, Math.round(finalVal * 255)));
+  }
+
+  return out;
+}
+
+/**
+ * Computes the foreground subject bounding footprint for placing realistic 3D Ground Contact Shadows.
+ */
+export function computeForegroundFootprint(
+  rgbaOrAlpha: Uint8ClampedArray,
+  width: number,
+  height: number,
+  isSingleChannel = false,
+  alphaThreshold = 36
+): {
+  hasSubject: boolean;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  centerX: number;
+  footY: number;
+  spanW: number;
+} {
+  let minX = width;
+  let maxX = -1;
+  let minY = height;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) {
+      const i = rowOff + x;
+      const a = isSingleChannel ? rgbaOrAlpha[i] : rgbaOrAlpha[i * 4 + 3];
+      if (a >= alphaThreshold) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) {
+    return {
+      hasSubject: false,
+      minX: 0,
+      maxX: width - 1,
+      minY: 0,
+      maxY: height - 1,
+      centerX: width / 2,
+      footY: height * 0.85,
+      spanW: width * 0.45,
+    };
+  }
+
+  return {
+    hasSubject: true,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    centerX: (minX + maxX) / 2,
+    footY: maxY,
+    spanW: Math.max(1, maxX - minX + 1),
+  };
+}
+
+/**
  * Color decontamination removes background spill/halo from semi-transparent edge pixels
- * by pulling nearby confident foreground RGB values (alpha >= 220) outward into boundary pixels.
+ * (0.05 < alpha < 0.95) by sampling inward solid foreground pixels (3–5px inside mask, alpha >= 215).
  */
 export function decontaminateEdges(
   rgba: Uint8ClampedArray,
@@ -149,7 +346,7 @@ export function decontaminateEdges(
     return out;
   }
 
-  const searchRadius = 3;
+  const searchRadius = 4;
   const solidThreshold = 215;
 
   for (let y = 0; y < height; y++) {
@@ -160,8 +357,8 @@ export function decontaminateEdges(
       const o = p * 4;
       out[o + 3] = a;
 
-      // Only bleed-correct semi-transparent edge zone
-      if (a <= 2 || a >= solidThreshold) continue;
+      // Target semi-transparent edge pixels (~0.05 < alpha < ~0.95)
+      if (a <= 12 || a >= 242) continue;
 
       let bestR = 0;
       let bestG = 0;
@@ -181,7 +378,7 @@ export function decontaminateEdges(
           if (na < solidThreshold) continue;
           const dx = xx - x;
           const dy = yy - y;
-          const w = 1 / (1 + dx * dx + dy * dy);
+          const w = (na / 255) / (1 + dx * dx + dy * dy);
           const no = np * 4;
           bestR += rgba[no] * w;
           bestG += rgba[no + 1] * w;
@@ -195,7 +392,7 @@ export function decontaminateEdges(
         const fgG = bestG / weightSum;
         const fgB = bestB / weightSum;
         // Stronger pull on more transparent edge pixels
-        const edgeMix = s * (1 - a / 255);
+        const edgeMix = Math.min(1, s * (1 - a / 255) * 1.15);
         out[o] = Math.round(rgba[o] * (1 - edgeMix) + fgR * edgeMix);
         out[o + 1] = Math.round(rgba[o + 1] * (1 - edgeMix) + fgG * edgeMix);
         out[o + 2] = Math.round(rgba[o + 2] * (1 - edgeMix) + fgB * edgeMix);

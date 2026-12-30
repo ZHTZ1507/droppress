@@ -85,15 +85,21 @@ function enableShadows(obj: ThreeNS.Object3D): void {
   });
 }
 
+export interface ProceduralBuildOptions {
+  isSoftwareGl?: boolean;
+}
+
 /**
  * Builds rich, multi-part, PBR-shaded procedural 3D hero models from a parsed blueprint
  * using LatheGeometry, ExtrudeGeometry, TubeGeometry, and bevelled primitives.
  */
 export function buildProceduralObject(
   THREE: typeof ThreeNS,
-  blueprint: ProceduralBlueprint
+  blueprint: ProceduralBlueprint,
+  options: ProceduralBuildOptions = {}
 ): ThreeNS.Group {
   const { kind, palette } = blueprint;
+  const isSw = Boolean(options.isSoftwareGl);
   const group = new THREE.Group();
   group.name = `Procedural_${blueprint.label}`;
 
@@ -119,15 +125,23 @@ export function buildProceduralObject(
     metalness: 0.25,
     roughness: 0.2,
   });
-  const matGlass = new THREE.MeshPhysicalMaterial({
-    color: '#0EA5E9',
-    metalness: 0.1,
-    roughness: 0.06,
-    transmission: 0.52,
-    thickness: 0.5,
-    ior: 1.5,
-    clearcoat: 1,
-  });
+  const matGlass = isSw
+    ? new THREE.MeshStandardMaterial({
+        color: '#38BDF8',
+        metalness: 0.22,
+        roughness: 0.12,
+        transparent: true,
+        opacity: 0.55,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: '#0EA5E9',
+        metalness: 0.1,
+        roughness: 0.06,
+        transmission: 0.52,
+        thickness: 0.5,
+        ior: 1.5,
+        clearcoat: 1,
+      });
 
   switch (kind) {
     case 'jet': {
@@ -546,17 +560,27 @@ export function buildProceduralObject(
       base.position.y = 0.14;
       group.add(base);
 
-      const crystalMat = new THREE.MeshPhysicalMaterial({
-        color: palette.primary,
-        emissive: palette.accent,
-        emissiveIntensity: 0.32,
-        metalness: 0.18,
-        roughness: 0.08,
-        transmission: 0.58,
-        thickness: 0.8,
-        ior: 1.54,
-        clearcoat: 1,
-      });
+      const crystalMat = isSw
+        ? new THREE.MeshStandardMaterial({
+            color: palette.primary,
+            emissive: palette.accent,
+            emissiveIntensity: 0.38,
+            metalness: 0.28,
+            roughness: 0.12,
+            transparent: true,
+            opacity: 0.78,
+          })
+        : new THREE.MeshPhysicalMaterial({
+            color: palette.primary,
+            emissive: palette.accent,
+            emissiveIntensity: 0.32,
+            metalness: 0.18,
+            roughness: 0.08,
+            transmission: 0.58,
+            thickness: 0.8,
+            ior: 1.54,
+            clearcoat: 1,
+          });
 
       const shards: [number, number, number, number, number, number, number][] = [
         [0, 1.12, 0, 0.36, 1.95, 0, 0],

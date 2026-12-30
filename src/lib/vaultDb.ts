@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import {
   classifyVaultKind,
   computeSavingsPercent,
@@ -184,6 +183,67 @@ export async function renameVaultEntry(id: string, nextName: string): Promise<Va
   });
 }
 
+export async function batchRenameVaultEntries(
+  updates: readonly { id: string; nextName: string }[]
+): Promise<VaultRecord[]> {
+  if (updates.length === 0) return [];
+  const cleanMap = new Map<string, string>();
+  for (const item of updates) {
+    const clean = sanitizeVaultFilename(item.nextName, '');
+    if (clean) cleanMap.set(item.id, clean);
+  }
+  if (cleanMap.size === 0) return [];
+
+  const now = Date.now();
+  const db = await openVaultDb();
+  if (!db) {
+    const renamed: VaultRecord[] = [];
+    memoryFallback = memoryFallback.map((r) => {
+      const nextName = cleanMap.get(r.id);
+      if (!nextName) return r;
+      const updated = { ...r, name: nextName, updatedAt: now };
+      renamed.push(updated);
+      return updated;
+    });
+    return renamed;
+  }
+
+  return await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const renamed: VaultRecord[] = [];
+
+      for (const [id, cleanName] of cleanMap.entries()) {
+        const getReq = store.get(id);
+        getReq.onsuccess = () => {
+          const existing = getReq.result as VaultRecord | undefined;
+          if (!existing) return;
+          const updated: VaultRecord = {
+            ...existing,
+            name: cleanName,
+            updatedAt: now,
+          };
+          renamed.push(updated);
+          store.put(updated);
+        };
+      }
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve(renamed);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve([]);
+      };
+    } catch {
+      db.close();
+      resolve([]);
+    }
+  });
+}
+
 export async function deleteVaultEntry(id: string): Promise<void> {
   const db = await openVaultDb();
   if (!db) {
@@ -242,6 +302,7 @@ export async function exportVaultAsZip(
   if (entries.length === 0) {
     throw new Error('No files in vault to archive.');
   }
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const used = new Set<string>();
   for (const entry of entries) {

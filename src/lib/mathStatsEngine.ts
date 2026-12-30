@@ -1,4 +1,17 @@
-import { derivative, evaluate, format as mathFormat, unit as mathUnit } from 'mathjs';
+type MathJsModule = typeof import('mathjs');
+
+let cachedMathJs: MathJsModule | null = null;
+
+export async function loadMathJs(): Promise<MathJsModule> {
+  if (!cachedMathJs) {
+    cachedMathJs = await import('mathjs');
+  }
+  return cachedMathJs;
+}
+
+export function isMathJsLoaded(): boolean {
+  return cachedMathJs !== null;
+}
 
 export interface EvalResult {
   ok: boolean;
@@ -9,18 +22,21 @@ export interface EvalResult {
 export function evaluateMathExpression(expr: string, xVal?: number): EvalResult {
   const clean = expr.trim();
   if (!clean) return { ok: false, formatted: '', error: 'Enter a mathematical expression.' };
+  if (!cachedMathJs) {
+    return { ok: false, formatted: '', error: 'Loading math engine...' };
+  }
   try {
     const scope: Record<string, unknown> = {};
     if (typeof xVal === 'number' && Number.isFinite(xVal)) {
       scope.x = xVal;
     }
-    const raw = evaluate(clean, scope);
+    const raw = cachedMathJs.evaluate(clean, scope);
     if (typeof raw === 'function') {
       return { ok: true, formatted: '[Function]' };
     }
     return {
       ok: true,
-      formatted: mathFormat(raw, { precision: 10 }),
+      formatted: cachedMathJs.format(raw, { precision: 10 }),
     };
   } catch (err) {
     return {
@@ -34,8 +50,11 @@ export function evaluateMathExpression(expr: string, xVal?: number): EvalResult 
 export function computeDerivativeString(expr: string, variable = 'x'): EvalResult {
   const clean = expr.trim();
   if (!clean) return { ok: false, formatted: '', error: 'Enter an expression in x.' };
+  if (!cachedMathJs) {
+    return { ok: false, formatted: '', error: 'Loading math engine...' };
+  }
   try {
-    const d = derivative(clean, variable);
+    const d = cachedMathJs.derivative(clean, variable);
     return { ok: true, formatted: d.toString() };
   } catch (err) {
     return {
@@ -59,6 +78,9 @@ export function sampleFunction2D(
 ): { points: (PlotPoint | null)[]; minY: number; maxY: number; error?: string } {
   const clean = expr.trim();
   if (!clean) return { points: [], minY: -1, maxY: 1, error: 'Enter f(x) to plot.' };
+  if (!cachedMathJs) {
+    return { points: [], minY: -5, maxY: 5, error: 'Loading math engine...' };
+  }
   const safeMin = Math.min(xMin, xMax);
   const safeMax = Math.max(xMin, xMax);
   const span = safeMax - safeMin || 1;
@@ -70,7 +92,7 @@ export function sampleFunction2D(
   for (let i = 0; i <= steps; i++) {
     const x = safeMin + (i / steps) * span;
     try {
-      const y = evaluate(clean, { x });
+      const y = cachedMathJs.evaluate(clean, { x });
       if (typeof y === 'number' && Number.isFinite(y) && Math.abs(y) < 1e9) {
         points.push({ x, y });
         if (y < minY) minY = y;
@@ -96,9 +118,12 @@ export function sampleFunction2D(
 
 export function convertMathUnit(value: number, fromUnit: string, toUnit: string): EvalResult {
   if (!Number.isFinite(value)) return { ok: false, formatted: '', error: 'Enter a valid number.' };
+  if (!cachedMathJs) {
+    return { ok: false, formatted: '', error: 'Loading math engine...' };
+  }
   try {
-    const res = mathUnit(value, fromUnit).toNumber(toUnit);
-    return { ok: true, formatted: mathFormat(res, { precision: 8 }) };
+    const res = cachedMathJs.unit(value, fromUnit).toNumber(toUnit);
+    return { ok: true, formatted: cachedMathJs.format(res, { precision: 8 }) };
   } catch (err) {
     return {
       ok: false,

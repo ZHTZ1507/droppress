@@ -15,7 +15,9 @@ import {
   convertMathUnit,
   evaluateMathExpression,
   fetchLiveExchangeRates,
+  isMathJsLoaded,
   loadCachedRates,
+  loadMathJs,
   sampleFunction2D,
   type CurrencyRatesSnapshot,
 } from '../lib/mathStatsEngine';
@@ -36,6 +38,19 @@ export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const u = UX_LOCALES[locale];
   const [tab, setTab] = useState<MathTab>('solver');
+  const [mathReady, setMathReady] = useState(() => isMathJsLoaded());
+
+  useEffect(() => {
+    let active = true;
+    if (!mathReady) {
+      void loadMathJs().then(() => {
+        if (active) setMathReady(true);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [mathReady]);
 
   // Math Expression & Plotter
   const [expr, setExpr] = useState('sin(x) * 2 + 0.25 * x^2');
@@ -62,15 +77,22 @@ export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
   const [isRefreshingFx, setIsRefreshingFx] = useState(false);
 
   const evalRes = useMemo(() => {
+    if (!mathReady) return { ok: true, formatted: '...' };
     const parsedX = Number(xVal);
     return evaluateMathExpression(expr, Number.isFinite(parsedX) ? parsedX : undefined);
-  }, [expr, xVal]);
+  }, [expr, mathReady, xVal]);
 
-  const derivRes = useMemo(() => computeDerivativeString(expr, 'x'), [expr]);
-  const plotData = useMemo(() => sampleFunction2D(expr, xMin, xMax, 240), [expr, xMax, xMin]);
+  const derivRes = useMemo(
+    () => (mathReady ? computeDerivativeString(expr, 'x') : { ok: true, formatted: '...' }),
+    [expr, mathReady]
+  );
+  const plotData = useMemo(
+    () => (mathReady ? sampleFunction2D(expr, xMin, xMax, 240) : { points: [], minY: -5, maxY: 5 }),
+    [expr, mathReady, xMax, xMin]
+  );
   const unitRes = useMemo(
-    () => convertMathUnit(Number(unitVal), unitFrom, unitTo),
-    [unitFrom, unitTo, unitVal]
+    () => (mathReady ? convertMathUnit(Number(unitVal), unitFrom, unitTo) : { ok: true, formatted: '...' }),
+    [mathReady, unitFrom, unitTo, unitVal]
   );
   const datasetStats = useMemo(() => analyzeNumericDataset(csvText), [csvText]);
 

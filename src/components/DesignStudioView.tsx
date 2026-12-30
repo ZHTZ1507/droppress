@@ -5,27 +5,41 @@ import {
   Copy,
   Download,
   Grid,
+  ImagePlus,
   Layout,
+  Pipette,
   Plus,
   Square,
   Trash2,
   Type,
 } from 'lucide-react';
-import { PDFDocument } from 'pdf-lib';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  extractDominantColorsFromCanvas,
+  pickColorWithEyeDropper,
+  sampleCanvasPixelHex,
+  supportsNativeEyeDropper,
+} from '../lib/colorPalette';
 import { formatBytes } from '../lib/format';
 import { TRANSLATIONS, fmt, type SupportedLocale } from '../lib/i18n';
+import { getPowerCopy } from '../lib/powerLocales';
+import { isCelebrationSavings } from '../lib/retentionStats';
+import type { ToolModule } from '../lib/smartRouter';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import { UX_LOCALES } from '../lib/uxLocales';
 import type { SaveVaultFileInput } from '../lib/vaultDb';
 import type { VaultRecord } from '../lib/vaultModel';
 import { triggerDownload } from '../lib/zipExporter';
 import { AdvancedAccordion } from './AdvancedAccordion';
+import { SendToMenu } from './SendToMenu';
 
 interface DesignStudioViewProps {
   locale?: SupportedLocale;
+  initialFile?: { file: File; token: number } | null;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
   onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
+  onRecordSavings?: (originalBytes: number, outputBytes: number, celebrate?: boolean) => void;
 }
 
 type DesignTab = 'graphic' | 'wireframe';
@@ -48,7 +62,7 @@ const PALETTE_SWATCHES = ['#06B6D4', '#3B82F6', '#D946EF', '#10B981', '#F59E0B',
 
 interface DesignElement {
   id: string;
-  kind: 'rect' | 'circle' | 'text';
+  kind: 'rect' | 'circle' | 'text' | 'image';
   label: string;
   x: number;
   y: number;
@@ -57,6 +71,7 @@ interface DesignElement {
   fill: string;
   fontSize?: number;
   radius?: number;
+  img?: HTMLImageElement;
 }
 
 interface WireframeNode {
@@ -73,10 +88,18 @@ function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: DesignStudioViewProps) {
+export function DesignStudioView({
+  locale = 'en',
+  initialFile,
+  onNotify,
+  onSaveToVault,
+  onSendTo,
+  onRecordSavings,
+}: DesignStudioViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const t = TRANSLATIONS[locale];
   const u = UX_LOCALES[locale];
+  const pw = getPowerCopy(locale);
   const [tab, setTab] = useState<DesignTab>('graphic');
   const localizedPresets: GraphicPreset[] = useMemo(
     () => [
@@ -90,6 +113,8 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
 
   // Graphic Designer state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const sourceBytesRef = useRef<number>(0);
   const [preset, setPreset] = useState<GraphicPreset>(GRAPHIC_PRESETS[0]);
   const [bgColor, setBgColor] = useState('#090D16');
   const [elements, setElements] = useState<DesignElement[]>([
@@ -98,6 +123,10 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
     { id: 'el-3', kind: 'text', label: 'ZERO UPLOAD\nSTUDIO', x: 130, y: 210, w: 520, h: 180, fill: '#F8FAFC', fontSize: 68 },
   ]);
   const [selectedElId, setSelectedElId] = useState<string | null>('el-3');
+  const [dominantPalette, setDominantPalette] = useState<string[]>([]);
+  const [eyedropperPickMode, setEyedropperPickMode] = useState(false);
+  const [copiedHex, setCopiedHex] = useState<string | null>(null);
+  const [lastExport, setLastExport] = useState<{ blob: Blob; filename: string; mimeType: string } | null>(null);
   const [guideState, setGuideState] = useState<{ cx: boolean; cy: boolean }>({ cx: false, cy: false });
   const dragGraphicRef = useRef<{ id: string; sx: number; sy: number; ox: number; oy: number } | null>(null);
 
@@ -131,7 +160,9 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
     for (const el of elements) {
       ctx.save();
       ctx.fillStyle = el.fill;
-      if (el.kind === 'rect') {
+      if (el.kind === 'image' && el.img) {
+        ctx.drawImage(el.img, el.x, el.y, el.w, el.h);
+      } else if (el.kind === 'rect') {
         ctx.beginPath();
         ctx.roundRect(el.x, el.y, el.w, el.h, el.radius ?? 16);
         ctx.fill();
@@ -172,11 +203,99 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
       ctx.stroke();
     }
     ctx.restore();
+
+    if (!dragGraphicRef.current) {
+      try {
+        const palette = extractDominantColorsFromCanvas(canvas, 6);
+        setDominantPalette((prev) =>
+          prev.join(',') === palette.join(',') ? prev : palette
+        );
+      } catch {
+        // ignore canvas readback errors
+      }
+    }
   }, [bgColor, elements, guideState.cx, guideState.cy, preset.h, preset.w, selectedElId]);
 
   useEffect(() => {
     if (tab === 'graphic') drawGraphicCanvas();
   }, [drawGraphicCanvas, tab]);
+
+  const handleAddImageFile = useCallback(
+    (file: File) => {
+      sourceBytesRef.current = file.size;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, (preset.w * 0.6) / img.width, (preset.h * 0.6) / img.height);
+          const w = Math.max(40, Math.round(img.width * scale));
+          const h = Math.max(40, Math.round(img.height * scale));
+          const id = uid('img');
+          setElements((p) => [
+            ...p,
+            {
+              id,
+              kind: 'image',
+              label: file.name.slice(0, 24),
+              x: Math.round((preset.w - w) / 2),
+              y: Math.round((preset.h - h) / 2),
+              w,
+              h,
+              fill: '#FFFFFF',
+              img,
+            },
+          ]);
+          setSelectedElId(id);
+          setTab('graphic');
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    },
+    [preset.h, preset.w]
+  );
+
+  const lastInitialTokenRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!initialFile || initialFile.token === lastInitialTokenRef.current) return;
+    lastInitialTokenRef.current = initialFile.token;
+    handleAddImageFile(initialFile.file);
+  }, [handleAddImageFile, initialFile]);
+
+  const applyPickedColor = useCallback(
+    (hex: string) => {
+      const normalized = hex.toUpperCase();
+      const target = elements.find((el) => el.id === selectedElId);
+      if (target && target.kind !== 'image') {
+        setElements((p) => p.map((el) => (el.id === target.id ? { ...el, fill: normalized } : el)));
+      } else {
+        setBgColor(normalized);
+      }
+      setEyedropperPickMode(false);
+      setCopiedHex(normalized);
+      window.setTimeout(() => setCopiedHex((curr) => (curr === normalized ? null : curr)), 1800);
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(normalized).catch(() => {});
+      }
+      onNotify('success', `${pw.copiedHex}: ${normalized}`);
+    },
+    [elements, onNotify, pw.copiedHex, selectedElId]
+  );
+
+  const handleEyedropperClick = async () => {
+    if (supportsNativeEyeDropper()) {
+      const picked = await pickColorWithEyeDropper();
+      if (picked) {
+        applyPickedColor(picked);
+        return;
+      }
+    }
+    setEyedropperPickMode((prev) => {
+      const next = !prev;
+      if (next) onNotify('info', pw.eyedropperFallbackHint);
+      return next;
+    });
+  };
 
   const toGraphicCoords = (cx: number, cy: number) => {
     const c = canvasRef.current;
@@ -189,6 +308,11 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
   };
 
   const handleGraphicDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (eyedropperPickMode && canvasRef.current) {
+      const sampled = sampleCanvasPixelHex(canvasRef.current, e.clientX, e.clientY);
+      if (sampled) applyPickedColor(sampled);
+      return;
+    }
     const pt = toGraphicCoords(e.clientX, e.clientY);
     const hit = [...elements].reverse().find(
       (el) => pt.x >= el.x && pt.x <= el.x + el.w && pt.y >= el.y && pt.y <= el.y + el.h
@@ -235,9 +359,18 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
       const url = URL.createObjectURL(blob);
       triggerDownload(url, filename);
       window.setTimeout(() => URL.revokeObjectURL(url), 8000);
+      setLastExport({ blob, filename, mimeType: 'image/png' });
+      const origBytes = Math.max(blob.size, sourceBytesRef.current);
+      onRecordSavings?.(origBytes, blob.size, isCelebrationSavings(origBytes, blob.size));
       onNotify('success', fmt(s.designToastPng, { size: formatBytes(blob.size) }));
       if (onSaveToVault) {
-        void onSaveToVault({ file: blob, name: filename, role: 'enhanced', toolUsed: t.navDesign });
+        void onSaveToVault({
+          file: blob,
+          name: filename,
+          role: 'enhanced',
+          toolUsed: t.navDesign,
+          originalSize: origBytes,
+        });
       }
     }, 'image/png');
   };
@@ -246,6 +379,7 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dataUrl = canvas.toDataURL('image/png');
+    const { PDFDocument } = await import('pdf-lib');
     const pdf = await PDFDocument.create();
     const page = pdf.addPage([preset.w, preset.h]);
     const pngImg = await pdf.embedPng(dataUrl);
@@ -256,9 +390,18 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
     const url = URL.createObjectURL(blob);
     triggerDownload(url, filename);
     window.setTimeout(() => URL.revokeObjectURL(url), 8000);
+    setLastExport({ blob, filename, mimeType: 'application/pdf' });
+    const origBytes = Math.max(blob.size, sourceBytesRef.current);
+    onRecordSavings?.(origBytes, blob.size, isCelebrationSavings(origBytes, blob.size));
     onNotify('success', fmt(s.designToastPdf, { size: formatBytes(blob.size) }));
     if (onSaveToVault) {
-      void onSaveToVault({ file: blob, name: filename, role: 'enhanced', toolUsed: t.navDesign });
+      void onSaveToVault({
+        file: blob,
+        name: filename,
+        role: 'enhanced',
+        toolUsed: t.navDesign,
+        originalSize: origBytes,
+      });
     }
   };
 
@@ -295,6 +438,17 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
 
   return (
     <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent p-4 pb-20 sm:p-7 lg:pb-8">
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          if (picked) handleAddImageFile(picked);
+          e.target.value = '';
+        }}
+      />
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
@@ -374,6 +528,25 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
                   >
                     <Type className="h-3.5 w-3.5" /> {s.designAddText}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                    className="dp-surface-btn inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px]"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" /> {s.photoAddImage}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="design-eyedropper-btn"
+                    onClick={() => void handleEyedropperClick()}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
+                      eyedropperPickMode
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                        : 'dp-surface-btn'
+                    }`}
+                  >
+                    <Pipette className="h-3.5 w-3.5" /> {pw.eyedropperBtn}
+                  </button>
                 </div>
 
                 {selectedEl && (
@@ -421,6 +594,19 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
                 )}
               </div>
 
+              {eyedropperPickMode && (
+                <div
+                  className="rounded-lg border px-3 py-1.5 text-[11.5px] font-medium"
+                  style={{
+                    borderColor: 'var(--accent-border)',
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-text)',
+                  }}
+                >
+                  {pw.eyedropperFallbackHint}
+                </div>
+              )}
+
               <div className="flex items-center justify-center overflow-hidden rounded-2xl border border-white/[0.09] bg-[#07090C] p-4">
                 <canvas
                   ref={canvasRef}
@@ -430,9 +616,35 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
                   onPointerMove={handleGraphicMove}
                   onPointerUp={handleGraphicUp}
                   style={{ maxHeight: '460px', maxWidth: '100%', objectFit: 'contain' }}
-                  className="cursor-move rounded-lg shadow-xl"
+                  className={`${eyedropperPickMode ? 'cursor-crosshair' : 'cursor-move'} rounded-lg shadow-xl`}
                 />
               </div>
+
+              {dominantPalette.length > 0 && (
+                <div
+                  data-testid="design-palette-swatches"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#12151A] px-3 py-2 text-[11.5px]"
+                >
+                  <span className="font-medium text-[#98A2B3]">{pw.dominantPalette}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {dominantPalette.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => applyPickedColor(hex)}
+                        title={hex}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0B0D10] px-2 py-1 font-mono-num text-[11px] text-[#CBD2DC] hover:border-[var(--accent-border)] hover:text-white"
+                      >
+                        <span
+                          className="h-3 w-3 rounded-sm border border-white/25"
+                          style={{ backgroundColor: hex }}
+                        />
+                        <span>{copiedHex === hex ? pw.copiedHex : hex}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <aside className="flex flex-col gap-4 rounded-2xl border border-white/[0.09] bg-[#12151A] p-4">
@@ -551,21 +763,35 @@ export function DesignStudioView({ locale = 'en', onNotify, onSaveToVault }: Des
                 </div>
               )}
 
-              <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleExportGraphicPng}
-                  className="dp-accent-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold sm:min-h-[38px]"
-                >
-                  <Download className="h-3.5 w-3.5" /> {s.designExportPng}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExportGraphicPdf()}
-                  className="dp-surface-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border text-[12.5px] font-medium sm:min-h-[38px]"
-                >
-                  <Download className="h-3.5 w-3.5" /> {s.designExportPdf}
-                </button>
+              <div className="mt-auto space-y-2 pt-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportGraphicPng}
+                    className="dp-accent-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold sm:min-h-[38px]"
+                  >
+                    <Download className="h-3.5 w-3.5" /> {s.designExportPng}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportGraphicPdf()}
+                    className="dp-surface-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border text-[12.5px] font-medium sm:min-h-[38px]"
+                  >
+                    <Download className="h-3.5 w-3.5" /> {s.designExportPdf}
+                  </button>
+                </div>
+                {lastExport && onSendTo && (
+                  <div className="flex justify-end">
+                    <SendToMenu
+                      file={lastExport.blob}
+                      filename={lastExport.filename}
+                      mimeType={lastExport.mimeType}
+                      excludeTool="design"
+                      locale={locale}
+                      onSendTo={onSendTo}
+                    />
+                  </div>
+                )}
               </div>
             </aside>
           </div>

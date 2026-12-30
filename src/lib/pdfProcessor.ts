@@ -1,5 +1,4 @@
-import JSZip from 'jszip';
-import { PDFDocument } from 'pdf-lib';
+import type { PDFDocument } from 'pdf-lib';
 import { swapExtension } from './format';
 import { parsePageRange } from './pdfRange';
 import type { PdfSettings, ProcessedOutput } from './types';
@@ -16,8 +15,9 @@ function scrubPdfMetadata(doc: PDFDocument): void {
 
 export async function probePdfPageCount(file: File): Promise<number | undefined> {
   try {
+    const { PDFDocument: PdfDoc } = await import('pdf-lib');
     const bytes = await file.arrayBuffer();
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const doc = await PdfDoc.load(bytes, { ignoreEncryption: true });
     return doc.getPageCount();
   } catch {
     return undefined;
@@ -32,8 +32,9 @@ export async function optimizeSinglePdf(
   const started = performance.now();
   onProgress?.(15);
 
+  const { PDFDocument: PdfDoc } = await import('pdf-lib');
   const bytes = await file.arrayBuffer();
-  const srcDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const srcDoc = await PdfDoc.load(bytes, { ignoreEncryption: true });
   onProgress?.(45);
 
   if (settings.mode === 'split-range') {
@@ -42,7 +43,7 @@ export async function optimizeSinglePdf(
     if (indices.length === 0) {
       throw new Error('No pages matched the specified range.');
     }
-    const outDoc = await PDFDocument.create();
+    const outDoc = await PdfDoc.create();
     const copied = await outDoc.copyPages(srcDoc, indices);
     for (const page of copied) outDoc.addPage(page);
     if (settings.stripMetadata) scrubPdfMetadata(outDoc);
@@ -64,9 +65,10 @@ export async function optimizeSinglePdf(
 
   if (settings.mode === 'burst-zip') {
     const pageCount = srcDoc.getPageCount();
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     for (let i = 0; i < pageCount; i++) {
-      const pageDoc = await PDFDocument.create();
+      const pageDoc = await PdfDoc.create();
       const [copied] = await pageDoc.copyPages(srcDoc, [i]);
       pageDoc.addPage(copied);
       if (settings.stripMetadata) scrubPdfMetadata(pageDoc);
@@ -90,7 +92,7 @@ export async function optimizeSinglePdf(
   }
 
   // Standard clean optimize pass (rebuilds cross-reference table + object streams)
-  const outDoc = await PDFDocument.create();
+  const outDoc = await PdfDoc.create();
   const pageIndices = Array.from({ length: srcDoc.getPageCount() }, (_, i) => i);
   const copied = await outDoc.copyPages(srcDoc, pageIndices);
   for (const page of copied) outDoc.addPage(page);
@@ -139,9 +141,10 @@ export async function mergePdfFiles(
 
   let totalPages = 0;
   if (!blob) {
-    const merged = await PDFDocument.create();
+    const { PDFDocument: PdfDoc } = await import('pdf-lib');
+    const merged = await PdfDoc.create();
     for (let i = 0; i < buffers.length; i++) {
-      const doc = await PDFDocument.load(buffers[i], { ignoreEncryption: true });
+      const doc = await PdfDoc.load(buffers[i], { ignoreEncryption: true });
       const indices = Array.from({ length: doc.getPageCount() }, (_, idx) => idx);
       const copied = await merged.copyPages(doc, indices);
       for (const page of copied) merged.addPage(page);
@@ -180,7 +183,8 @@ export async function imagesToPdf(
     throw new Error('Select at least 1 image to build a PDF.');
   }
   const started = performance.now();
-  const doc = await PDFDocument.create();
+  const { PDFDocument: PdfDoc } = await import('pdf-lib');
+  const doc = await PdfDoc.create();
 
   for (let i = 0; i < files.length; i++) {
     const file = files[i];

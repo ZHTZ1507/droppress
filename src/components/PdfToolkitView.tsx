@@ -19,14 +19,16 @@ import { fmt, type SupportedLocale, type Translations } from '../lib/i18n';
 import { buildEditedPdf, inspectPdfPages, type PdfPageItem } from '../lib/pdfEditor';
 import { imagesToPdf, mergePdfFiles, optimizeSinglePdf } from '../lib/pdfProcessor';
 import { exportPdfToPngZip, renderPdfThumbnails } from '../lib/pdfRenderer';
+import { isCelebrationSavings } from '../lib/retentionStats';
 import { createSamplePdfFile } from '../lib/sampleFiles';
-import { formatSavedBanner } from '../lib/smartRouter';
+import { formatSavedBanner, type ToolModule } from '../lib/smartRouter';
 import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import { UX_LOCALES } from '../lib/uxLocales';
 import type { SaveVaultFileInput } from '../lib/vaultDb';
 import type { VaultRecord } from '../lib/vaultModel';
 import { triggerDownload } from '../lib/zipExporter';
 import { AdvancedAccordion } from './AdvancedAccordion';
+import { SendToMenu } from './SendToMenu';
 import { ToolStepHeader } from './ToolStepHeader';
 
 interface PdfToolkitViewProps {
@@ -38,6 +40,8 @@ interface PdfToolkitViewProps {
   onOpenProModal: () => void;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
   onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
+  onRecordSavings?: (originalBytes: number, outputBytes: number, celebrate?: boolean) => void;
 }
 
 type PdfSubMode = 'editor' | 'merge' | 'split' | 'images';
@@ -51,6 +55,8 @@ export function PdfToolkitView({
   onOpenProModal,
   onNotify,
   onSaveToVault,
+  onSendTo,
+  onRecordSavings,
 }: PdfToolkitViewProps) {
   const u = UX_LOCALES[locale];
   const sp = STUDIO_PRO_LOCALES[locale];
@@ -75,6 +81,11 @@ export function PdfToolkitView({
   const [flatten, setFlatten] = useState(true);
   const [busy, setBusy] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [lastExport, setLastExport] = useState<{
+    blob: Blob;
+    filename: string;
+    mimeType: string;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
@@ -234,6 +245,8 @@ export function PdfToolkitView({
       setSavedBanner(
         formatSavedBanner(activeFile.size, out.size, u.savedBannerTemplate, formatBytes).text
       );
+      setLastExport({ blob: out.blob, filename: out.filename, mimeType: 'application/pdf' });
+      onRecordSavings?.(activeFile.size, out.size, isCelebrationSavings(activeFile.size, out.size));
       onNotify('success', `${out.filename} (${formatBytes(out.size)})`);
       if (onSaveToVault) {
         void onSaveToVault({
@@ -270,6 +283,8 @@ export function PdfToolkitView({
       setSavedBanner(
         formatSavedBanner(totalBefore, out.size, u.savedBannerTemplate, formatBytes).text
       );
+      setLastExport({ blob: out.blob, filename: out.filename, mimeType: 'application/pdf' });
+      onRecordSavings?.(totalBefore, out.size, isCelebrationSavings(totalBefore, out.size));
       onNotify('success', fmt(t.pdfMergedToast, { n: mergeFiles.length, size: formatBytes(out.size) }));
       if (onSaveToVault) {
         void onSaveToVault({
@@ -301,6 +316,8 @@ export function PdfToolkitView({
       setSavedBanner(
         formatSavedBanner(activeFile.size, out.size, u.savedBannerTemplate, formatBytes).text
       );
+      setLastExport({ blob: out.blob, filename: out.filename, mimeType: 'application/pdf' });
+      onRecordSavings?.(activeFile.size, out.size, isCelebrationSavings(activeFile.size, out.size));
       onNotify('success', fmt(t.pdfSplitSavedToast, { size: formatBytes(out.size) }));
       if (onSaveToVault) {
         void onSaveToVault({
@@ -326,6 +343,8 @@ export function PdfToolkitView({
       const out = await exportPdfToPngZip(activeFile, 2);
       triggerDownload(out.url, out.filename);
       window.setTimeout(() => URL.revokeObjectURL(out.url), 10000);
+      setLastExport({ blob: out.blob, filename: out.filename, mimeType: 'application/zip' });
+      onRecordSavings?.(activeFile.size, out.size, false);
       onNotify('success', `${out.filename} (${formatBytes(out.size)})`);
       if (onSaveToVault) {
         void onSaveToVault({
@@ -347,9 +366,12 @@ export function PdfToolkitView({
     if (imageFiles.length === 0) return;
     setBusy(true);
     try {
+      const totalBefore = imageFiles.reduce((sum, img) => sum + img.size, 0);
       const out = await imagesToPdf(imageFiles, flatten);
       triggerDownload(out.url, out.filename);
       window.setTimeout(() => URL.revokeObjectURL(out.url), 10000);
+      setLastExport({ blob: out.blob, filename: out.filename, mimeType: 'application/pdf' });
+      onRecordSavings?.(totalBefore, out.size, isCelebrationSavings(totalBefore, out.size));
       onNotify('success', `${out.filename} (${formatBytes(out.size)})`);
       if (onSaveToVault) {
         void onSaveToVault({
@@ -357,6 +379,7 @@ export function PdfToolkitView({
           name: out.filename,
           role: 'enhanced',
           toolUsed: t.navPdf,
+          originalSize: totalBefore,
         });
       }
     } catch (err) {
@@ -560,6 +583,16 @@ export function PdfToolkitView({
                   <Download className="h-4 w-4" aria-hidden="true" />
                   {u.downloadResult}
                 </button>
+                {lastExport && onSendTo && (
+                  <SendToMenu
+                    file={lastExport.blob}
+                    filename={lastExport.filename}
+                    mimeType={lastExport.mimeType}
+                    excludeTool="pdf"
+                    locale={locale}
+                    onSendTo={onSendTo}
+                  />
+                )}
               </div>
             </div>
 
@@ -629,6 +662,16 @@ export function PdfToolkitView({
                 <Download className="h-4 w-4" aria-hidden="true" />
                 {u.downloadResult}
               </button>
+              {lastExport && onSendTo && (
+                <SendToMenu
+                  file={lastExport.blob}
+                  filename={lastExport.filename}
+                  mimeType={lastExport.mimeType}
+                  excludeTool="pdf"
+                  locale={locale}
+                  onSendTo={onSendTo}
+                />
+              )}
             </div>
             <p className="text-[12.5px] text-[#7D8798]">
               {activeFile ? fmt(t.pdfDocLoaded, { n: pages.length }) : t.pdfLoadToExtract}
@@ -661,6 +704,16 @@ export function PdfToolkitView({
                   <Download className="h-4 w-4" aria-hidden="true" />
                   {u.downloadResult}
                 </button>
+                {lastExport && onSendTo && (
+                  <SendToMenu
+                    file={lastExport.blob}
+                    filename={lastExport.filename}
+                    mimeType={lastExport.mimeType}
+                    excludeTool="pdf"
+                    locale={locale}
+                    onSendTo={onSendTo}
+                  />
+                )}
               </div>
             </div>
 
@@ -873,6 +926,19 @@ export function PdfToolkitView({
                 <ImageIcon className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
                 {sp.pdfExportPngZip}
               </button>
+
+              {lastExport && onSendTo && (
+                <div className="flex justify-end">
+                  <SendToMenu
+                    file={lastExport.blob}
+                    filename={lastExport.filename}
+                    mimeType={lastExport.mimeType}
+                    excludeTool="pdf"
+                    locale={locale}
+                    onSendTo={onSendTo}
+                  />
+                </div>
+              )}
 
               <AdvancedAccordion locale={locale}>
                 <div className="space-y-2">

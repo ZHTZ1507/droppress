@@ -1,6 +1,7 @@
-import JSZip from 'jszip';
 import {
   Brush,
+  Check,
+  Copy,
   Crop,
   Download,
   Eraser,
@@ -10,23 +11,37 @@ import {
   FileCode2,
   Image as ImageIcon,
   Layers,
+  Loader2,
+  Pipette,
   Plus,
   RotateCcw,
+  ScanText,
   Trash2,
   Type,
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  extractDominantColorsFromCanvas,
+  pickColorWithEyeDropper,
+  sampleCanvasPixelHex,
+  supportsNativeEyeDropper,
+} from '../lib/colorPalette';
 import { formatBytes } from '../lib/format';
 import { TRANSLATIONS, fmt, type SupportedLocale } from '../lib/i18n';
 import { buildSelfContainedHtmlBundle, type EmbeddedBundleItem } from '../lib/linkCodec';
+import { extractTextFromImageFile } from '../lib/ocrEngine';
+import { getPowerCopy } from '../lib/powerLocales';
+import { isCelebrationSavings } from '../lib/retentionStats';
 import { createSamplePhotoFile } from '../lib/sampleFiles';
+import type { ToolModule } from '../lib/smartRouter';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import { UX_LOCALES } from '../lib/uxLocales';
 import type { SaveVaultFileInput } from '../lib/vaultDb';
 import type { VaultRecord } from '../lib/vaultModel';
 import { triggerDownload } from '../lib/zipExporter';
 import { AdvancedAccordion } from './AdvancedAccordion';
+import { SendToMenu } from './SendToMenu';
 import { ToolStepHeader } from './ToolStepHeader';
 
 interface PhotoStudioViewProps {
@@ -34,6 +49,9 @@ interface PhotoStudioViewProps {
   initialFile?: { file: File; token: number } | null;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
   onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
+  onOpenTextWithOcr?: (text: string) => void;
+  onRecordSavings?: (originalBytes: number, outputBytes: number, celebrate?: boolean) => void;
 }
 
 type StudioTab = 'editor' | 'bundle';
@@ -92,26 +110,47 @@ function makeLayerId(): string {
   return `lyr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveToVault }: PhotoStudioViewProps) {
+export function PhotoStudioView({
+  locale = 'en',
+  initialFile,
+  onNotify,
+  onSaveToVault,
+  onSendTo,
+  onOpenTextWithOcr,
+  onRecordSavings,
+}: PhotoStudioViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const t = TRANSLATIONS[locale];
   const u = UX_LOCALES[locale];
+  const pw = getPowerCopy(locale);
   const [tab, setTab] = useState<StudioTab>('editor');
   const [hasExported, setHasExported] = useState(false);
 
   // Canvas & layers state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const sourceOrigBytesRef = useRef<number>(0);
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 1200, h: 760 });
   const [layers, setLayers] = useState<EditorLayer[]>([]);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [strokes, setStrokes] = useState<BrushStroke[]>([]);
 
-  // Brush tool state
+  // Brush, Eyedropper, Dominant Palette & OCR state
   const [brushMode, setBrushMode] = useState(false);
   const [brushColor, setBrushColor] = useState('#38BDF8');
   const [brushSize, setBrushSize] = useState(8);
+  const [dominantPalette, setDominantPalette] = useState<string[]>([]);
+  const [eyedropperPickMode, setEyedropperPickMode] = useState(false);
+  const [copiedHex, setCopiedHex] = useState<string | null>(null);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(0);
+  const [ocrText, setOcrText] = useState<string | null>(null);
+  const [lastExport, setLastExport] = useState<{
+    blob: Blob;
+    filename: string;
+    mimeType: string;
+  } | null>(null);
 
   // Pointer interaction state
   const dragStateRef = useRef<{
@@ -252,6 +291,15 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
       ctx.stroke();
       ctx.restore();
     }
+
+    try {
+      const palette = extractDominantColorsFromCanvas(canvas, 6);
+      setDominantPalette((prev) =>
+        prev.join(',') === palette.join(',') ? prev : palette
+      );
+    } catch {
+      // ignore readback errors on tainted/empty canvas
+    }
   }, [canvasSize.h, canvasSize.w, filters, layers, strokes]);
 
   useEffect(() => {
@@ -268,7 +316,77 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
     };
   };
 
+  const applyPickedColor = useCallback(
+    (hex: string) => {
+      const normalized = hex.toUpperCase();
+      setBrushColor(normalized);
+      if (selectedLayerId) {
+        setLayers((prev) =>
+          prev.map((l) =>
+            l.id === selectedLayerId && l.kind === 'text' ? { ...l, color: normalized } : l
+          )
+        );
+      }
+      setEyedropperPickMode(false);
+      setCopiedHex(normalized);
+      window.setTimeout(() => setCopiedHex((curr) => (curr === normalized ? null : curr)), 1800);
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(normalized).catch(() => {});
+      }
+      onNotify('success', `${pw.copiedHex}: ${normalized}`);
+    },
+    [onNotify, pw.copiedHex, selectedLayerId]
+  );
+
+  const handleEyedropperClick = async () => {
+    if (supportsNativeEyeDropper()) {
+      const picked = await pickColorWithEyeDropper();
+      if (picked) {
+        applyPickedColor(picked);
+        return;
+      }
+    }
+    setBrushMode(false);
+    setEyedropperPickMode((prev) => {
+      const next = !prev;
+      if (next) onNotify('info', pw.eyedropperFallbackHint);
+      return next;
+    });
+  };
+
+  const handleRunOcr = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || ocrBusy) return;
+    setOcrBusy(true);
+    setOcrProgress(5);
+    try {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('Unable to read canvas pixels.');
+      const extracted = await extractTextFromImageFile(blob, (p) => {
+        setOcrProgress(Math.round(p * 100));
+      });
+      setOcrText(extracted);
+      if (!extracted) {
+        onNotify('info', pw.ocrEmpty);
+      } else {
+        onNotify('success', `${pw.ocrResultLabel} (${extracted.length} chars)`);
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : pw.ocrEmpty);
+    } finally {
+      setOcrBusy(false);
+    }
+  };
+
   const startAtCoords = (clientX: number, clientY: number) => {
+    if (eyedropperPickMode && canvasRef.current) {
+      const sampled = sampleCanvasPixelHex(canvasRef.current, clientX, clientY);
+      if (sampled) {
+        applyPickedColor(sampled);
+      }
+      return true;
+    }
+
     const pt = toCanvasCoords(clientX, clientY);
     if (brushMode) {
       setStrokes((prev) => [...prev, { points: [pt], color: brushColor, size: brushSize }]);
@@ -357,6 +475,7 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
   };
 
   const handleAddImageLayer = (file: File) => {
+    sourceOrigBytesRef.current = file.size;
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
@@ -381,6 +500,7 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
           },
         ]);
         setSelectedLayerId(id);
+        setOcrText(null);
         onNotify('success', fmt(s.photoToastAddImg, { name: file.name }));
       };
       img.src = String(reader.result);
@@ -446,12 +566,16 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
           })
         );
         setHasExported(true);
+        setLastExport({ blob, filename, mimeType: mime });
+        const origBytes = Math.max(blob.size, sourceOrigBytesRef.current);
+        onRecordSavings?.(origBytes, blob.size, isCelebrationSavings(origBytes, blob.size));
         if (onSaveToVault) {
           void onSaveToVault({
             file: blob,
             name: filename,
             role: 'enhanced',
             toolUsed: t.navPhoto,
+            originalSize: origBytes,
           });
         }
       },
@@ -505,6 +629,7 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
       onNotify('error', s.photoToastNeedFileZip);
       return;
     }
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     for (const item of bundleItems) {
       const base64 = item.dataUrl.split(',')[1] || '';
@@ -610,7 +735,10 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
                   </button>
                   <button
                     type="button"
-                    onClick={() => setBrushMode((v) => !v)}
+                    onClick={() => {
+                      setEyedropperPickMode(false);
+                      setBrushMode((v) => !v);
+                    }}
                     className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
                       brushMode
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
@@ -618,6 +746,32 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
                     }`}
                   >
                     <Brush className="h-3.5 w-3.5" /> {brushMode ? s.photoBrushActive : s.photoBrushFree}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="photo-eyedropper-btn"
+                    onClick={() => void handleEyedropperClick()}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
+                      eyedropperPickMode
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                        : 'dp-surface-btn'
+                    }`}
+                  >
+                    <Pipette className="h-3.5 w-3.5" /> {pw.eyedropperBtn}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="photo-ocr-btn"
+                    disabled={ocrBusy}
+                    onClick={() => void handleRunOcr()}
+                    className="dp-surface-btn inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium disabled:opacity-50"
+                  >
+                    {ocrBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ScanText className="h-3.5 w-3.5 text-[#60A5FA]" />
+                    )}
+                    <span>{ocrBusy ? `${pw.ocrRunning} ${ocrProgress}%` : pw.ocrButton}</span>
                   </button>
                   {strokes.length > 0 && (
                     <button
@@ -652,6 +806,19 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
                 )}
               </div>
 
+              {eyedropperPickMode && (
+                <div
+                  className="rounded-lg border px-3 py-1.5 text-[11.5px] font-medium"
+                  style={{
+                    borderColor: 'var(--accent-border)',
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-text)',
+                  }}
+                >
+                  {pw.eyedropperFallbackHint}
+                </div>
+              )}
+
               <div className="flex items-center justify-center overflow-hidden rounded-2xl border border-white/[0.09] bg-[#07090C] p-3">
                 <canvas
                   ref={canvasRef}
@@ -665,10 +832,81 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
                   onTouchMove={handleTouchMove}
                   onTouchEnd={handlePointerUp}
                   onTouchCancel={handlePointerUp}
-                  style={{ maxHeight: '460px', width: '100%', objectFit: 'contain' }}
-                  className={`touch-none select-none rounded-lg ${brushMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                  style={{ maxHeight: '380px', width: '100%', objectFit: 'contain' }}
+                  className={`touch-none select-none rounded-lg ${
+                    brushMode || eyedropperPickMode
+                      ? 'cursor-crosshair'
+                      : 'cursor-grab active:cursor-grabbing'
+                  }`}
                 />
               </div>
+
+              {dominantPalette.length > 0 && (
+                <div
+                  data-testid="photo-palette-swatches"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#12151A] px-3 py-2 text-[11.5px]"
+                >
+                  <span className="font-medium text-[#98A2B3]">{pw.dominantPalette}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {dominantPalette.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => applyPickedColor(hex)}
+                        title={hex}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0B0D10] px-2 py-1 font-mono-num text-[11px] text-[#CBD2DC] hover:border-[var(--accent-border)] hover:text-white"
+                      >
+                        <span
+                          className="h-3 w-3 rounded-sm border border-white/25"
+                          style={{ backgroundColor: hex }}
+                        />
+                        <span>{copiedHex === hex ? pw.copiedHex : hex}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {ocrText !== null && (
+                <div
+                  data-testid="photo-ocr-result"
+                  className="space-y-2 rounded-xl border border-white/[0.1] bg-[#12151A] p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12px] font-semibold text-[#EEF0F4]">
+                      {pw.ocrResultLabel}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(ocrText).catch(() => {});
+                          onNotify('success', pw.ocrCopyText);
+                        }}
+                        className="dp-surface-btn inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium"
+                      >
+                        <Copy className="h-3 w-3" /> {pw.ocrCopyText}
+                      </button>
+                      {onOpenTextWithOcr && ocrText.trim().length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenTextWithOcr(ocrText)}
+                          className="dp-accent-btn inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold"
+                        >
+                          <Check className="h-3 w-3" /> {pw.ocrSendToText}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={ocrText}
+                    onChange={(e) => setOcrText(e.target.value)}
+                    placeholder={pw.ocrEmpty}
+                    className="font-mono-num w-full rounded-lg border border-white/[0.1] bg-[#0B0D10] p-2.5 text-[12px] text-[#EEF0F4]"
+                  />
+                </div>
+              )}
 
               {/* Crop / Canvas Dimensions Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#12151A] px-3.5 py-2.5 text-[12px]">
@@ -870,21 +1108,35 @@ export function PhotoStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
                 </div>
               </AdvancedAccordion>
 
-              <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleExportPhoto('image/png')}
-                  className="dp-accent-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold sm:min-h-[38px]"
-                >
-                  <Download className="h-3.5 w-3.5" /> {s.photoExportPng}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleExportPhoto('image/webp')}
-                  className="dp-surface-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border text-[12.5px] font-medium sm:min-h-[38px]"
-                >
-                  <Download className="h-3.5 w-3.5" /> {s.photoExportWebp}
-                </button>
+              <div className="mt-auto space-y-2 pt-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleExportPhoto('image/png')}
+                    className="dp-accent-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-semibold sm:min-h-[38px]"
+                  >
+                    <Download className="h-3.5 w-3.5" /> {s.photoExportPng}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportPhoto('image/webp')}
+                    className="dp-surface-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border text-[12.5px] font-medium sm:min-h-[38px]"
+                  >
+                    <Download className="h-3.5 w-3.5" /> {s.photoExportWebp}
+                  </button>
+                </div>
+                {lastExport && onSendTo && (
+                  <div className="flex justify-end">
+                    <SendToMenu
+                      file={lastExport.blob}
+                      filename={lastExport.filename}
+                      mimeType={lastExport.mimeType}
+                      excludeTool="photo"
+                      locale={locale}
+                      onSendTo={onSendTo}
+                    />
+                  </div>
+                )}
               </div>
             </aside>
           </div>

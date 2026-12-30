@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import { swapExtension } from './format';
 import type { ProcessedOutput } from './types';
 import { runWorkerZip } from './workerClient';
@@ -93,6 +92,7 @@ export async function exportPdfToPngZip(
 
     let zipBlob = await runWorkerZip(workerEntries.map((e) => ({ name: e.name, buffer: e.buffer.slice(0) })));
     if (!zipBlob) {
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       for (const entry of workerEntries) {
         zip.file(entry.name, entry.buffer);

@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import type { DropItem } from './types';
 import { runWorkerZip } from './workerClient';
 
@@ -39,6 +38,7 @@ export async function exportBatchAsZip(items: DropItem[]): Promise<{ url: string
   // Try off-main-thread Web Worker compression first
   let blob = await runWorkerZip(workerEntries);
   if (!blob) {
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     const fallbackUsed = new Set<string>();
     for (const item of ready) {

@@ -7,10 +7,12 @@ import {
   convertCurrencyAmount,
   convertMathUnit,
   evaluateMathExpression,
+  loadMathJs,
   sampleFunction2D,
 } from './mathStatsEngine';
 
-test('evaluates algebra, symbolic derivatives, and unit conversions via mathjs', () => {
+test('evaluates algebra, symbolic derivatives, and unit conversions via mathjs', async () => {
+  await loadMathJs();
   const res = evaluateMathExpression('2 * x^2 + 3', 4);
   assert.equal(res.ok, true);
   assert.equal(res.formatted, '35');

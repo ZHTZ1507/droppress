@@ -66,6 +66,74 @@ export interface MaterialState {
   wireframe: boolean;
 }
 
+export type MaterialPresetId =
+  | 'original'
+  | 'brushed-gold'
+  | 'liquid-chrome'
+  | 'frosted-glass'
+  | 'cyber-neon'
+  | 'clay';
+
+export interface MaterialPresetSpec {
+  id: MaterialPresetId;
+  color: string;
+  metalness: number;
+  roughness: number;
+  emissive: string;
+  emissiveIntensity: number;
+}
+
+export const MATERIAL_PRESETS: Record<MaterialPresetId, MaterialPresetSpec> = {
+  original: {
+    id: 'original',
+    color: '#FFFFFF',
+    metalness: 0.14,
+    roughness: 0.36,
+    emissive: '#000000',
+    emissiveIntensity: 0,
+  },
+  'brushed-gold': {
+    id: 'brushed-gold',
+    color: '#F59E0B',
+    metalness: 0.94,
+    roughness: 0.22,
+    emissive: '#451A03',
+    emissiveIntensity: 0.08,
+  },
+  'liquid-chrome': {
+    id: 'liquid-chrome',
+    color: '#E2E8F0',
+    metalness: 1.0,
+    roughness: 0.06,
+    emissive: '#000000',
+    emissiveIntensity: 0,
+  },
+  'frosted-glass': {
+    id: 'frosted-glass',
+    color: '#E0F2FE',
+    metalness: 0.05,
+    roughness: 0.18,
+    emissive: '#0891B2',
+    emissiveIntensity: 0.06,
+  },
+  'cyber-neon': {
+    id: 'cyber-neon',
+    color: '#22D3EE',
+    metalness: 0.35,
+    roughness: 0.24,
+    emissive: '#06B6D4',
+    emissiveIntensity: 0.9,
+  },
+  clay: {
+    id: 'clay',
+    color: '#E5E7EB',
+    metalness: 0.02,
+    roughness: 0.88,
+    emissive: '#000000',
+    emissiveIntensity: 0,
+  },
+};
+
 export const SUPPORTED_3D_EXTENSIONS = ['glb', 'gltf', 'obj', 'stl'] as const;
 export type Supported3DExtension = (typeof SUPPORTED_3D_EXTENSIONS)[number];
 

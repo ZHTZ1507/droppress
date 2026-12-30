@@ -1,16 +1,19 @@
 /**
  * Pure, dependency-free 360° Symmetric Volumetric Inflation engine
- * (Monster-Mash / Teddy 3D algorithm) + exact O(N) Felzenszwalb-Huttenlocher
- * Euclidean Distance Transform + fast border-flood auto subject cutout.
+ * with 3-Layer Depth Sculpting:
+ *   (A) Chaikin-smoothed silhouette contour perimeter
+ *   (B) Exact O(N) Felzenszwalb-Huttenlocher Euclidean Distance Transform (+Z/-Z pillow dome)
+ *   (C) Separable Gaussian-blurred luminance micro-relief
+ * Plus tight normalized planar UVs and rim RGB inpainting so seams never show black edges.
  */
 
-import { blurHeightfield, type MeshArrays } from './threeMeshBuilder';
+import { blurHeightfieldGaussian, type MeshArrays } from './threeMeshBuilder';
 
 export interface VolumetricOptions {
   inflation?: number; // max half-thickness of the inflated 3D volume (default 0.62)
   microDetail?: number; // subtle luminance relief layered onto dome (default 0.14)
   alphaThreshold?: number; // foreground alpha cutoff (default 110)
-  smoothing?: number; // heightfield smoothing passes (default 2)
+  smoothing?: number; // Gaussian smoothing passes (default 2)
   invert?: boolean; // invert luminance micro-detail
   spanSize?: number; // max XY world extent (default 2.35)
 }
@@ -50,7 +53,6 @@ export function autoCutoutBorderFlood(
   if (width <= 2 || height <= 2) return out;
   if (hasMeaningfulTransparency(rgba, width, height, 200)) return out;
 
-  // Estimate dominant corner/border color (median-like average of 4 corners + edge midpoints)
   const samplePoints: [number, number][] = [
     [0, 0],
     [width - 1, 0],
@@ -96,7 +98,6 @@ export function autoCutoutBorderFlood(
     queue[tail++] = p;
   };
 
-  // Seed along all 4 borders
   for (let x = 0; x < width; x++) {
     push(x, 0);
     push(x, height - 1);
@@ -106,7 +107,6 @@ export function autoCutoutBorderFlood(
     push(width - 1, y);
   }
 
-  // BFS flood fill through matching border background
   while (head < tail) {
     const p = queue[head++];
     const x = p % width;
@@ -118,7 +118,6 @@ export function autoCutoutBorderFlood(
     if (y < height - 1) push(x, y + 1);
   }
 
-  // Feather 1px boundary ring slightly so silhouettes never look harsh
   const alphaCopy = new Uint8Array(width * height);
   for (let i = 0; i < width * height; i++) alphaCopy[i] = out[i * 4 + 3];
 
@@ -137,6 +136,133 @@ export function autoCutoutBorderFlood(
     }
   }
 
+  return out;
+}
+
+/**
+ * Dilates nearest opaque foreground RGB colors outward into transparent texels
+ * so bilinear CanvasTexture UV sampling along 3D silhouette seams never bleeds
+ * transparent-black (0,0,0) pixels onto the model rim.
+ */
+export function inpaintTransparentBorderRgb(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  alphaThreshold = 90,
+  passes = 6
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(rgba);
+  if (width <= 1 || height <= 1) return out;
+
+  let valid = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    if ((out[i * 4 + 3] ?? 0) >= alphaThreshold) valid[i] = 1;
+  }
+
+  for (let pass = 0; pass < passes; pass++) {
+    const nextValid = new Uint8Array(valid);
+    const snapshot = new Uint8ClampedArray(out);
+    let changed = false;
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = y * width + x;
+        if (valid[p]) continue;
+
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        let cnt = 0;
+
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= height) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= width) continue;
+            const np = yy * width + xx;
+            if (!valid[np]) continue;
+            const no = np * 4;
+            sr += snapshot[no];
+            sg += snapshot[no + 1];
+            sb += snapshot[no + 2];
+            cnt++;
+          }
+        }
+
+        if (cnt > 0) {
+          const o = p * 4;
+          out[o] = Math.round(sr / cnt);
+          out[o + 1] = Math.round(sg / cnt);
+          out[o + 2] = Math.round(sb / cnt);
+          out[o + 3] = 255;
+          nextValid[p] = 1;
+          changed = true;
+        }
+      }
+    }
+
+    valid = nextValid;
+    if (!changed) break;
+  }
+
+  // Fill any remaining outer corners with average opaque foreground color instead of black
+  let avgR = 128;
+  let avgG = 140;
+  let avgB = 160;
+  let fgCnt = 0;
+  let tr = 0;
+  let tg = 0;
+  let tb = 0;
+  for (let i = 0; i < width * height; i++) {
+    if ((rgba[i * 4 + 3] ?? 0) >= alphaThreshold) {
+      tr += rgba[i * 4];
+      tg += rgba[i * 4 + 1];
+      tb += rgba[i * 4 + 2];
+      fgCnt++;
+    }
+  }
+  if (fgCnt > 0) {
+    avgR = Math.round(tr / fgCnt);
+    avgG = Math.round(tg / fgCnt);
+    avgB = Math.round(tb / fgCnt);
+  }
+  for (let i = 0; i < width * height; i++) {
+    if (!valid[i]) {
+      out[i * 4] = avgR;
+      out[i * 4 + 1] = avgG;
+      out[i * 4 + 2] = avgB;
+    }
+    out[i * 4 + 3] = 255;
+  }
+
+  return out;
+}
+
+/**
+ * Layer (A) Chaikin-style silhouette contour smoothing:
+ * Applies separable Gaussian smoothing to the binary foreground mask and re-thresholds
+ * so stepped corner staircases round off cleanly before EDT pillow inflation.
+ */
+export function smoothSilhouetteMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  passes = 1
+): Uint8Array {
+  if (passes <= 0 || width <= 3 || height <= 3) return new Uint8Array(mask);
+  const f = new Float32Array(mask.length);
+  for (let i = 0; i < mask.length; i++) f[i] = mask[i] ? 1 : 0;
+
+  // Chaikin corner-cutting approximation on scalar field (1/4, 3/4 stencil)
+  let smoothed = blurHeightfieldGaussian(f, width, height, Math.min(2, passes));
+  const out = new Uint8Array(mask.length);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      out[i] = smoothed[i] >= 0.48 ? 1 : 0;
+    }
+  }
   return out;
 }
 
@@ -186,26 +312,22 @@ export function computeEuclideanDistanceTransform(
 ): Float32Array {
   const INF = 1e12;
   const grid = new Float32Array(width * height);
-  // Distance to background: background pixels have cost 0, foreground pixels have INF
   for (let i = 0; i < width * height; i++) {
     grid[i] = mask[i] ? INF : 0;
   }
 
-  // Also treat image edges as virtual background boundaries so subjects flush to edge still round off cleanly
   const maxDim = Math.max(width, height);
   const f = new Float32Array(maxDim);
   const d = new Float32Array(maxDim);
   const v = new Int32Array(maxDim);
   const z = new Float32Array(maxDim + 1);
 
-  // Transform columns
   for (let x = 0; x < width; x++) {
     for (let y = 0; y < height; y++) f[y] = grid[y * width + x];
     edt1d(f, height, d, v, z);
     for (let y = 0; y < height; y++) grid[y * width + x] = d[y];
   }
 
-  // Transform rows
   for (let y = 0; y < height; y++) {
     const rowOff = y * width;
     for (let x = 0; x < width; x++) f[x] = grid[rowOff + x];
@@ -217,11 +339,11 @@ export function computeEuclideanDistanceTransform(
 }
 
 /**
- * Generates a closed, watertight 360° Symmetric Volumetric Mesh (Monster-Mash / Teddy 3D).
- * - Isolates foreground pixels where alpha >= alphaThreshold (no flat rectangular slab!)
- * - Computes exact Euclidean Distance Transform from outer silhouette inward
- * - Inflates BOTH front (+Z) and symmetric back (-Z) smoothly along an elliptical pillow dome
- * - Adds subtle luminance micro-detail and stitches perimeter vertices at z = 0 for a rounded bevel seam
+ * Generates a closed, watertight 360° Symmetric Volumetric Mesh using 3-Layer Depth Sculpting:
+ *  (A) Chaikin-smoothed silhouette contour perimeter
+ *  (B) Exact Euclidean Distance Transform pillow inflation (+Z front & -Z back)
+ *  (C) Gaussian-blurred luminance micro-relief
+ * With tight normalized planar UVs relative to the foreground crop bounds.
  */
 export function buildVolumetricInflatedMeshArrays(
   rgba: Uint8ClampedArray,
@@ -237,20 +359,19 @@ export function buildVolumetricInflatedMeshArrays(
   const span = options.spanSize ?? 2.35;
 
   // Build binary foreground mask (pad 1px virtual zero-border in EDT evaluation)
-  const mask = new Uint8Array(width * height);
+  let rawMask = new Uint8Array(width * height);
   let fgCount = 0;
   for (let i = 0; i < width * height; i++) {
     const x = i % width;
     const y = (i - x) / width;
     const onBorder = x === 0 || y === 0 || x === width - 1 || y === height - 1;
     const isFg = !onBorder && (rgba[i * 4 + 3] ?? 0) >= alphaThreshold;
-    mask[i] = isFg ? 1 : 0;
+    rawMask[i] = isFg ? 1 : 0;
     if (isFg) fgCount++;
   }
 
   if (fgCount < 4) {
-    // Fallback if entire frame was marked empty: treat inner ellipse as foreground
-    mask.fill(0);
+    rawMask.fill(0);
     const cx = width / 2;
     const cy = height / 2;
     const rx = Math.max(2, width * 0.44);
@@ -259,52 +380,51 @@ export function buildVolumetricInflatedMeshArrays(
       for (let x = 1; x < width - 1; x++) {
         const dx = (x - cx) / rx;
         const dy = (y - cy) / ry;
-        if (dx * dx + dy * dy <= 1) mask[y * width + x] = 1;
+        if (dx * dx + dy * dy <= 1) rawMask[y * width + x] = 1;
       }
     }
   }
 
-  // Exact Euclidean Distance Transform
+  // Layer (A): Chaikin-smoothed silhouette contour
+  const mask = smoothing > 0 ? smoothSilhouetteMask(rawMask, width, height, 1) : rawMask;
+
+  // Layer (B): Exact Euclidean Distance Transform
   const dist = computeEuclideanDistanceTransform(mask, width, height);
   let maxDist = 1;
   for (let i = 0; i < dist.length; i++) {
     if (mask[i] && dist[i] > maxDist) maxDist = dist[i];
   }
 
-  // Build organic pillow profile (sqrt spherical cap dome) + luminance micro-detail
+  // Layer (C): Pre-blur luminance heightfield with separable Gaussian to prevent surface spikes
+  const lumField = new Float32Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    const idx = i * 4;
+    let lum = (0.2126 * rgba[idx] + 0.7152 * rgba[idx + 1] + 0.0722 * rgba[idx + 2]) / 255;
+    if (invert) lum = 1 - lum;
+    lumField[i] = lum * (mask[i] ? 1 : 0.45);
+  }
+  const smoothLum = blurHeightfieldGaussian(lumField, width, height, Math.max(1, smoothing));
+
+  // Combine pillow dome + smooth micro-detail
   const rawZ = new Float32Array(width * height);
   for (let i = 0; i < width * height; i++) {
     if (!mask[i]) {
       rawZ[i] = 0;
       continue;
     }
-    // Smooth elliptical curve: rises steeply at seam (beveled edge), rounds smoothly across center
     const normD = Math.min(1, dist[i] / Math.max(1e-5, maxDist));
-    // Blend spherical cap + soft cushion exponent for plush, lifelike 3D form
     const pillow = Math.pow(Math.max(0, 1 - Math.pow(1 - normD, 2)), 0.56);
-
-    const idx = i * 4;
-    const r = rgba[idx] / 255;
-    const g = rgba[idx + 1] / 255;
-    const b = rgba[idx + 2] / 255;
-    let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    if (invert) lum = 1 - lum;
-    const detailFade = Math.min(1, normD * 2.5);
-    const detail = (lum - 0.35) * microDetail * detailFade;
-
+    const detailFade = Math.min(1, normD * 2.4);
+    const detail = (smoothLum[i] - 0.35) * microDetail * detailFade;
     rawZ[i] = Math.max(0.015, pillow * inflation + detail);
   }
 
-  // Smooth interior Z values while pinning silhouette boundary pixels cleanly at z = 0
-  let zField = blurHeightfield(rawZ, width, height, smoothing);
-  if (smoothing > 0) {
-    zField = blurHeightfield(zField, width, height, Math.max(1, smoothing - 1));
-  }
+  // Separable Gaussian smoothing on depth heightfield while pinning seam perimeter at z = 0
+  let zField = blurHeightfieldGaussian(rawZ, width, height, Math.max(1, smoothing));
   for (let i = 0; i < width * height; i++) {
     if (!mask[i]) zField[i] = 0;
   }
 
-  // Identify boundary pixels that touch a foreground cell so the seam closes tightly at z = 0
   const activeVert = new Uint8Array(width * height);
   const quadCells: [number, number][] = [];
   for (let y = 0; y < height - 1; y++) {
@@ -323,7 +443,7 @@ export function buildVolumetricInflatedMeshArrays(
     }
   }
 
-  // Compute tight bounding box of active silhouette so the object auto-centers accurately
+  // Tight subject bounding box for centering & normalized planar UVs
   let minX = width;
   let maxX = 0;
   let minY = height;
@@ -337,6 +457,15 @@ export function buildVolumetricInflatedMeshArrays(
       if (y > maxY) maxY = y;
     }
   }
+  if (maxX <= minX) {
+    minX = 0;
+    maxX = Math.max(1, width - 1);
+  }
+  if (maxY <= minY) {
+    minY = 0;
+    maxY = Math.max(1, height - 1);
+  }
+
   const boxW = Math.max(1, maxX - minX);
   const boxH = Math.max(1, maxY - minY);
   const aspect = boxW / boxH;
@@ -345,7 +474,6 @@ export function buildVolumetricInflatedMeshArrays(
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
 
-  // Map grid indices -> compact front & back vertex indices
   const frontMap = new Int32Array(width * height).fill(-1);
   const backMap = new Int32Array(width * height).fill(-1);
   const posList: number[] = [];
@@ -358,8 +486,6 @@ export function buildVolumetricInflatedMeshArrays(
     const map = isFront ? frontMap : backMap;
     if (map[gIdx] >= 0) return map[gIdx];
 
-    // On outer silhouette seam (!mask), force front & back to SHARE exact Z=0 vertex index!
-    // This makes the mesh strictly watertight with smooth wrapped seam normals.
     if (!mask[gIdx] && frontMap[gIdx] >= 0) {
       backMap[gIdx] = frontMap[gIdx];
       return frontMap[gIdx];
@@ -369,23 +495,25 @@ export function buildVolumetricInflatedMeshArrays(
     const py = ((centerY - gy) / boxH) * worldH;
     const pz = mask[gIdx] ? (isFront ? zField[gIdx] : -zField[gIdx]) : 0;
 
-    // Sample color from nearest opaque foreground neighbor if this is a seam vertex
-    let sampleIdx = gIdx * 4;
+    // Sample vibrant foreground color even on outer seam vertex
+    const sampleIdx = gIdx * 4;
     if (!mask[gIdx] && rgba[sampleIdx + 3] < alphaThreshold) {
       let bestR = 128;
       let bestG = 128;
       let bestB = 128;
       let found = false;
-      for (let dy = -1; dy <= 1 && !found; dy++) {
-        for (let dx = -1; dx <= 1 && !found; dx++) {
-          const nx = gx + dx;
-          const ny = gy + dy;
-          if (nx >= 0 && ny >= 0 && nx < width && ny < height && mask[ny * width + nx]) {
-            const ni = (ny * width + nx) * 4;
-            bestR = rgba[ni];
-            bestG = rgba[ni + 1];
-            bestB = rgba[ni + 2];
-            found = true;
+      for (let rad = 1; rad <= 2 && !found; rad++) {
+        for (let dy = -rad; dy <= rad && !found; dy++) {
+          for (let dx = -rad; dx <= rad && !found; dx++) {
+            const nx = gx + dx;
+            const ny = gy + dy;
+            if (nx >= 0 && ny >= 0 && nx < width && ny < height && mask[ny * width + nx]) {
+              const ni = (ny * width + nx) * 4;
+              bestR = rgba[ni];
+              bestG = rgba[ni + 1];
+              bestB = rgba[ni + 2];
+              found = true;
+            }
           }
         }
       }
@@ -394,8 +522,10 @@ export function buildVolumetricInflatedMeshArrays(
       colList.push(rgba[sampleIdx] / 255, rgba[sampleIdx + 1] / 255, rgba[sampleIdx + 2] / 255);
     }
 
-    const u = width > 1 ? gx / (width - 1) : 0.5;
-    const v = height > 1 ? 1 - gy / (height - 1) : 0.5;
+    // Tight normalized planar UVs relative to the active foreground bounding box
+    const u = Math.max(0, Math.min(1, (gx - minX) / boxW));
+    const v = Math.max(0, Math.min(1, 1 - (gy - minY) / boxH));
+
     const vIdx = posList.length / 3;
     posList.push(px, py, pz);
     uvList.push(u, v);
@@ -407,7 +537,6 @@ export function buildVolumetricInflatedMeshArrays(
     return vIdx;
   };
 
-  // Emit front (+Z CCW) and symmetrical back (-Z CCW) triangles
   for (const [x, y] of quadCells) {
     const f00 = getVert(x, y, true);
     const f01 = getVert(x, y + 1, true);
@@ -419,9 +548,7 @@ export function buildVolumetricInflatedMeshArrays(
     const b11 = getVert(x + 1, y + 1, false);
     const b10 = getVert(x + 1, y, false);
 
-    // Front shell (+Z facing camera)
     idxList.push(f00, f01, f10, f01, f11, f10);
-    // Back shell (-Z facing rear, mirrored winding)
     idxList.push(b00, b10, b01, b01, b10, b11);
   }
 
@@ -430,5 +557,13 @@ export function buildVolumetricInflatedMeshArrays(
     colors: new Float32Array(colList),
     uvs: new Float32Array(uvList),
     indices: new Uint32Array(idxList),
+    uvBounds: {
+      minX,
+      minY,
+      maxX,
+      maxY,
+      gridW: width,
+      gridH: height,
+    },
   };
 }

@@ -108,7 +108,7 @@ export const STUDIO_EN: StudioTranslations = {
 
   photoTitle: 'Photo Studio & Offline Packager',
   photoSub: 'Multi-layer HTML5 Canvas photo editor, filters, brush, and self-contained offline HTML/ZIP bundles.',
-  photoTabEditor: 'Editor ng Larawan (May Layer)',
+  photoTabEditor: 'Layered Photo Editor',
   photoTabBundle: 'Offline Bundle Packager',
   photoAddImage: 'Add Image',
   photoAddText: 'Add Text',
@@ -251,7 +251,7 @@ export const STUDIO_EN: StudioTranslations = {
   audioLoadFile: 'Load Audio File',
   audioStartMic: 'Start Mic Dictation',
   audioStopMic: 'Stop',
-  audioWaveMonitor: 'Live na Monitor ng Alon',
+  audioWaveMonitor: 'Live Waveform Monitor',
   audioListening: 'Listening…',
   audioReady: 'Ready',
   audioDropPrompt: 'Drop or load MP3/WAV/M4A for timestamped note playback.',

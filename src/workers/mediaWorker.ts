@@ -1,6 +1,3 @@
-import JSZip from 'jszip';
-import { PDFDocument } from 'pdf-lib';
-
 export type MediaWorkerRequest =
   | {
       id: number;
@@ -32,6 +29,7 @@ self.onmessage = async (event: MessageEvent<MediaWorkerRequest>) => {
   const msg = event.data;
   try {
     if (msg.type === 'zip') {
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       for (const f of msg.files) {
         zip.file(f.name, f.buffer);
@@ -43,6 +41,7 @@ self.onmessage = async (event: MessageEvent<MediaWorkerRequest>) => {
     }
 
     if (msg.type === 'pdf-merge') {
+      const { PDFDocument } = await import('pdf-lib');
       const merged = await PDFDocument.create();
       for (const buf of msg.buffers) {
         const doc = await PDFDocument.load(buf, { ignoreEncryption: true });

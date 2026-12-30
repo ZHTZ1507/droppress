@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   LIGHTING_PRESETS,
+  MATERIAL_PRESETS,
   PRIMITIVE_OPTIONS,
   computeAutoFitScale,
   formatCountCompact,
@@ -21,11 +22,19 @@ test('get3DFileExtension and is3DModelFile detect supported 3D formats', () => {
   assert.equal(is3DModelFile({ name: 'clip.mp4', type: 'video/mp4' }), false);
 });
 
-test('defines all 3 studio lighting presets and 6 primitives', () => {
+test('defines all 3 studio lighting presets, 6 material presets, and 6 primitives', () => {
   assert.deepEqual(Object.keys(LIGHTING_PRESETS), [
     'obsidian-rim',
     'daylight-softbox',
     'cyber-neon',
+  ]);
+  assert.deepEqual(Object.keys(MATERIAL_PRESETS), [
+    'original',
+    'brushed-gold',
+    'liquid-chrome',
+    'frosted-glass',
+    'cyber-neon',
+    'clay',
   ]);
   assert.equal(LIGHTING_PRESETS['daylight-softbox'].isLight, true);
   assert.equal(LIGHTING_PRESETS['obsidian-rim'].isLight, false);

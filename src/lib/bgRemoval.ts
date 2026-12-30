@@ -1,14 +1,16 @@
 import {
   compositeMattePipeline,
+  computeForegroundFootprint,
   computeInferenceDimensions,
-  extractAlphaChannel,
+  refineAlphaGuided,
   upscaleAlphaBilinear,
   type AlphaRefinementOptions,
 } from './alphaMatte';
 import { swapExtension } from './format';
 import type { ProcessedOutput } from './types';
 
-export type AiMattingModel = 'isnet_fp16' | 'isnet' | 'isnet_quint8';
+export type AiMattingModel = 'briaai/RMBG-1.4' | 'Xenova/modnet';
+export type LegacyAiMattingModel = 'isnet_fp16' | 'isnet' | 'isnet_quint8';
 export type AiComputeDevice = 'gpu' | 'cpu';
 
 export interface SegmentationSession {
@@ -24,15 +26,28 @@ export interface SegmentationSession {
 }
 
 export interface StudioBackdropOptions {
-  type: 'transparent' | 'solid' | 'gradient' | 'bokeh';
+  type: 'transparent' | 'solid' | 'gradient' | 'bokeh' | 'custom-image';
   solidHex?: string;
   gradientCss?: [string, string, number]; // [startHex, endHex, angleDeg]
   bokehBlurPx?: number;
+  customImage?: HTMLImageElement | HTMLCanvasElement | ImageBitmap | null;
   dropShadow?: boolean;
   shadowIntensity?: number; // 0..1
+  contactShadow?: boolean;
+  contactShadowIntensity?: number; // 0..1
+  rimGlow?: boolean;
+  rimGlowColor?: string;
+  rimGlowIntensity?: number; // 0..1
 }
 
-const MODEL_CACHE_PREFIX = 'droppress.ai.model.cached.v1.';
+const MODEL_CACHE_PREFIX = 'droppress.hf.model.cached.v1.';
+
+export function normalizeAiModelId(
+  model?: AiMattingModel | LegacyAiMattingModel
+): AiMattingModel {
+  if (model === 'Xenova/modnet' || model === 'isnet_quint8') return 'Xenova/modnet';
+  return 'briaai/RMBG-1.4';
+}
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -63,18 +78,23 @@ export async function detectAiAccelDevice(): Promise<AiComputeDevice> {
   return 'cpu';
 }
 
-export async function checkAiModelCached(model: AiMattingModel): Promise<boolean> {
+export async function checkAiModelCached(
+  model: AiMattingModel | LegacyAiMattingModel
+): Promise<boolean> {
+  const normalized = normalizeAiModelId(model);
   try {
-    if (localStorage.getItem(MODEL_CACHE_PREFIX + model) === '1') {
+    if (localStorage.getItem(MODEL_CACHE_PREFIX + normalized) === '1') {
       return true;
     }
     if (typeof caches !== 'undefined') {
       const names = await caches.keys();
       for (const name of names) {
-        if (name.toLowerCase().includes('imgly') || name.toLowerCase().includes('onnx')) {
+        if (name.toLowerCase().includes('transformers')) {
           const cache = await caches.open(name);
           const keys = await cache.keys();
-          if (keys.length > 0) return true;
+          if (keys.some((req) => req.url.includes(normalized))) {
+            return true;
+          }
         }
       }
     }
@@ -116,6 +136,142 @@ async function decodeToFullRgba(file: File | Blob): Promise<{
   }
 }
 
+type SegmenterFn = (
+  input: unknown,
+  options?: Record<string, unknown>
+) => Promise<unknown>;
+
+const pipelineCache = new Map<string, Promise<SegmenterFn>>();
+
+async function getOrCreateSegmenter(
+  modelId: AiMattingModel,
+  device: 'webgpu' | 'wasm',
+  cached: boolean,
+  onProgress?: (pct: number, label: string) => void
+): Promise<SegmenterFn> {
+  const cacheKey = `${modelId}::${device}`;
+  let pending = pipelineCache.get(cacheKey);
+
+  if (!pending) {
+    pending = (async () => {
+      const transformers = await import('@huggingface/transformers');
+      transformers.env.allowLocalModels = false;
+      transformers.env.useBrowserCache = true;
+
+      const fileProgress = new Map<string, number>();
+      const pipeOptions = {
+        device,
+        dtype: 'q8' as const,
+        ...(modelId === 'briaai/RMBG-1.4'
+          ? { config: { model_type: 'isnet' } }
+          : {}),
+        progress_callback: (info: {
+          status?: string;
+          file?: string;
+          progress?: number;
+          loaded?: number;
+          total?: number;
+        }) => {
+          if (!onProgress) return;
+          if (info.status === 'progress' || info.status === 'download') {
+            const key = info.file || 'weights';
+            const ratio =
+              typeof info.progress === 'number'
+                ? Math.max(0, Math.min(1, info.progress / 100))
+                : info.total && info.total > 0 && info.loaded
+                  ? Math.max(0, Math.min(1, info.loaded / info.total))
+                  : 0.25;
+            fileProgress.set(key, ratio);
+            let avg = 0;
+            for (const v of fileProgress.values()) avg += v;
+            avg /= Math.max(1, fileProgress.size);
+            const pct = Math.min(86, Math.max(10, Math.round(10 + avg * 76)));
+            onProgress(
+              pct,
+              cached
+                ? 'Loading cached AI weights…'
+                : 'Downloading AI Model (1st time only)…'
+            );
+          } else if (info.status === 'ready') {
+            onProgress(88, `Running ${modelId} (${device === 'webgpu' ? 'WebGPU' : 'WASM SIMD'})…`);
+          }
+        },
+      };
+      const pipe = await transformers.pipeline(
+        'background-removal',
+        modelId,
+        pipeOptions as unknown as Parameters<typeof transformers.pipeline>[2]
+      );
+      return pipe as unknown as SegmenterFn;
+    })();
+
+    pipelineCache.set(cacheKey, pending);
+    pending.catch(() => {
+      pipelineCache.delete(cacheKey);
+    });
+  }
+
+  return pending;
+}
+
+function extractMaskFromPipelineOutput(output: unknown): {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+} {
+  type RawImgLike = {
+    data: Uint8ClampedArray | Uint8Array | Float32Array;
+    width: number;
+    height: number;
+    channels?: number;
+  };
+  let maskImg: RawImgLike | null = null;
+
+  if (Array.isArray(output) && output.length > 0) {
+    // Prefer foreground/largest-score segment if multiple entries exist
+    const nonBg = output.find(
+      (seg) =>
+        seg &&
+        typeof seg === 'object' &&
+        (seg as { mask?: RawImgLike; label?: string | null }).mask &&
+        String((seg as { label?: string | null }).label || '').toLowerCase() !== 'background'
+    ) as { mask?: RawImgLike } | undefined;
+    const first = output[0] as { mask?: RawImgLike } | undefined;
+    maskImg = nonBg?.mask ?? first?.mask ?? null;
+  } else if (output && typeof output === 'object' && 'data' in output && 'width' in output) {
+    maskImg = output as RawImgLike;
+  } else if (output && typeof output === 'object' && 'mask' in output) {
+    maskImg = (output as { mask: RawImgLike }).mask;
+  }
+
+  if (!maskImg || !maskImg.data || maskImg.width <= 0 || maskImg.height <= 0) {
+    throw new Error('Neural segmentation produced an empty matte.');
+  }
+
+  const count = maskImg.width * maskImg.height;
+  const channels = maskImg.channels ?? Math.max(1, Math.round(maskImg.data.length / count));
+  const out = new Uint8ClampedArray(count);
+
+  if (channels === 1) {
+    for (let i = 0; i < count; i++) {
+      const v = maskImg.data[i];
+      out[i] = v <= 1 && !(maskImg.data instanceof Uint8ClampedArray || maskImg.data instanceof Uint8Array)
+        ? Math.round(v * 255)
+        : Math.max(0, Math.min(255, Math.round(v)));
+    }
+  } else {
+    const chOffset = channels >= 4 ? 3 : 0;
+    for (let i = 0; i < count; i++) {
+      const v = maskImg.data[i * channels + chOffset];
+      out[i] = v <= 1 && !(maskImg.data instanceof Uint8ClampedArray || maskImg.data instanceof Uint8Array)
+        ? Math.round(v * 255)
+        : Math.max(0, Math.min(255, Math.round(v)));
+    }
+  }
+
+  return { data: out, width: maskImg.width, height: maskImg.height };
+}
+
 /**
  * Extracts a live, editable chroma/solid-color alpha matte session (instant & 100% offline).
  */
@@ -129,7 +285,6 @@ export async function extractSolidChromaSession(
 
   let [tr, tg, tb] = hexToRgb(options.targetHex);
   if (options.sampleCorners) {
-    // Average the 4 corner pixels for robust background color detection
     const corners = [
       0,
       (width - 1) * 4,
@@ -224,22 +379,23 @@ export async function eraseSolidColorBackground(
 }
 
 /**
- * Studio-grade ONNX/WebGPU neural background removal with Smart Downscale-for-Mask
- * + Full-Resolution Alpha Apply so 4K originals stay razor-sharp 4K.
+ * Studio-grade client-side neural segmentation via @huggingface/transformers
+ * (briaai/RMBG-1.4 or Xenova/modnet) cached in browser CacheStorage, followed by
+ * full-resolution bilinear upscaling + guided RGB edge refinement.
  */
 export async function runNeuralSegmentationSession(
   file: File,
   options: {
-    model?: AiMattingModel;
+    model?: AiMattingModel | LegacyAiMattingModel;
     maxInferenceSide?: number;
     onProgress?: (pct: number, label: string) => void;
   } = {}
 ): Promise<SegmentationSession> {
   const started = performance.now();
-  const model: AiMattingModel = options.model ?? 'isnet_fp16';
+  const model = normalizeAiModelId(options.model);
   const maxInferenceSide = options.maxInferenceSide ?? 1280;
   const cached = await checkAiModelCached(model);
-  const device = await detectAiAccelDevice();
+  let device = await detectAiAccelDevice();
 
   options.onProgress?.(
     6,
@@ -250,76 +406,77 @@ export async function runNeuralSegmentationSession(
 
   const { width: origW, height: origH, rgba: originalRgba } = await decodeToFullRgba(file);
 
-  // Smart downscale-for-mask when image is larger than inference threshold
+  // Build inference canvas (capped to maxInferenceSide while preserving exact aspect ratio)
   const infDims = computeInferenceDimensions(origW, origH, maxInferenceSide);
-  let inputForModel: Blob = file;
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = origW;
+  srcCanvas.height = origH;
+  srcCanvas.getContext('2d')?.putImageData(
+    new ImageData(new Uint8ClampedArray(originalRgba), origW, origH),
+    0,
+    0
+  );
+
+  let inferCanvas = srcCanvas;
   if (infDims.downscaled) {
     const tmpCanvas = document.createElement('canvas');
     tmpCanvas.width = infDims.width;
     tmpCanvas.height = infDims.height;
     const tCtx = tmpCanvas.getContext('2d');
     if (tCtx) {
-      const fullImgData = new ImageData(
-        new Uint8ClampedArray(originalRgba),
-        origW,
-        origH
-      );
-      const srcCanvas = document.createElement('canvas');
-      srcCanvas.width = origW;
-      srcCanvas.height = origH;
-      srcCanvas.getContext('2d')?.putImageData(fullImgData, 0, 0);
       tCtx.imageSmoothingEnabled = true;
       tCtx.imageSmoothingQuality = 'high';
       tCtx.drawImage(srcCanvas, 0, 0, infDims.width, infDims.height);
-      const scaledBlob = await new Promise<Blob | null>((res) =>
-        tmpCanvas.toBlob(res, 'image/png')
-      );
-      if (scaledBlob) inputForModel = scaledBlob;
+      inferCanvas = tmpCanvas;
     }
   }
 
-  const mod = await import('@imgly/background-removal');
-  const removeBackgroundFn = mod.removeBackground || mod.default;
-  if (typeof removeBackgroundFn !== 'function') {
-    throw new Error('Background removal runtime failed to initialize.');
+  const { RawImage } = await import('@huggingface/transformers');
+  const rawInput = RawImage.fromCanvas(inferCanvas);
+
+  let output: unknown;
+  try {
+    const segmenter = await getOrCreateSegmenter(
+      model,
+      device === 'gpu' ? 'webgpu' : 'wasm',
+      cached,
+      options.onProgress
+    );
+    options.onProgress?.(
+      88,
+      `Neural matting (${model} · ${device === 'gpu' ? 'WebGPU' : 'WASM SIMD'})…`
+    );
+    output = await segmenter(rawInput);
+  } catch (err) {
+    if (device === 'gpu') {
+      device = 'cpu';
+      options.onProgress?.(40, 'Switching to multi-threaded WASM SIMD…');
+      const wasmSegmenter = await getOrCreateSegmenter(
+        model,
+        'wasm',
+        cached,
+        options.onProgress
+      );
+      output = await wasmSegmenter(rawInput);
+    } else {
+      throw err;
+    }
   }
 
-  options.onProgress?.(
-    18,
-    cached
-      ? `Running ${model} (${device === 'gpu' ? 'WebGPU' : 'WASM SIMD'})…`
-      : 'Downloading AI Model (1st time only)…'
-  );
-
-  const maskBlob = await removeBackgroundFn(inputForModel, {
-    model,
-    device,
-    output: { format: 'image/png', quality: 0.95 },
-    progress: (key: string, current: number, total: number) => {
-      if (total > 0) {
-        const pct = Math.min(92, Math.round(18 + (current / total) * 72));
-        const nice = key.includes('fetch')
-          ? cached
-            ? 'Loading cached AI weights…'
-            : 'Downloading AI Model (1st time only)…'
-          : `Neural matting (${device === 'gpu' ? 'WebGPU' : 'WASM SIMD'})…`;
-        options.onProgress?.(pct, nice);
-      }
-    },
-  });
-
   markAiModelCached(model);
-  options.onProgress?.(94, 'Upscaling alpha matte to full resolution…');
+  options.onProgress?.(94, 'Running full-resolution guided edge matting…');
 
-  const decodedMask = await decodeToFullRgba(maskBlob);
-  const lowResAlpha = extractAlphaChannel(decodedMask.rgba);
-  const baseAlpha = upscaleAlphaBilinear(
-    lowResAlpha,
-    decodedMask.width,
-    decodedMask.height,
+  const rawMask = extractMaskFromPipelineOutput(output);
+  const upscaledAlpha = upscaleAlphaBilinear(
+    rawMask.data,
+    rawMask.width,
+    rawMask.height,
     origW,
     origH
   );
+
+  // Full-resolution Guided Matting snaps hair/fur strands onto original RGB edges
+  const baseAlpha = refineAlphaGuided(originalRgba, upscaledAlpha, origW, origH, 3, 0.0025);
 
   options.onProgress?.(100, 'Cached Offline · Ready');
   return {
@@ -336,7 +493,8 @@ export async function runNeuralSegmentationSession(
 }
 
 /**
- * Renders a SegmentationSession with live alpha refinements + studio backdrop/shadow to a canvas.
+ * Renders a SegmentationSession with live alpha refinements + studio backdrop,
+ * 3D ground contact shadow, and directional rim glow to a canvas.
  */
 export function renderSessionToCanvas(
   canvas: HTMLCanvasElement,
@@ -385,11 +543,23 @@ export function renderSessionToCanvas(
       ctx.save();
       const blur = Math.max(2, backdrop.bokehBlurPx ?? 16);
       ctx.filter = `blur(${blur}px) saturate(1.12)`;
-      // Scale slightly so blurred border edges don't show transparency
       const pad = blur * 2;
       ctx.drawImage(bgCanvas, -pad, -pad, width + pad * 2, height + pad * 2);
       ctx.restore();
     }
+  } else if (backdrop.type === 'custom-image' && backdrop.customImage) {
+    const img = backdrop.customImage;
+    const iw =
+      'naturalWidth' in img && img.naturalWidth > 0 ? img.naturalWidth : img.width || width;
+    const ih =
+      'naturalHeight' in img && img.naturalHeight > 0 ? img.naturalHeight : img.height || height;
+    // Object-cover fit onto output canvas
+    const scale = Math.max(width / Math.max(1, iw), height / Math.max(1, ih));
+    const drawW = iw * scale;
+    const drawH = ih * scale;
+    const dx = (width - drawW) / 2;
+    const dy = (height - drawH) / 2;
+    ctx.drawImage(img, dx, dy, drawW, drawH);
   }
 
   // 2. Refined cutout foreground canvas
@@ -403,7 +573,44 @@ export function renderSessionToCanvas(
     fgCtx.putImageData(new ImageData(new Uint8ClampedArray(refined), width, height), 0, 0);
   }
 
-  // 3. Optional realistic drop shadow beneath cutout subject
+  // 3. Optional 3D Ground Contact Shadow right beneath subject footprint
+  if (backdrop.contactShadow) {
+    const fp = computeForegroundFootprint(refined, width, height, false, 48);
+    if (fp.hasSubject) {
+      const rx = Math.max(24, fp.spanW * 0.48);
+      const ry = Math.max(10, Math.min(height * 0.085, fp.spanW * 0.11));
+      const shadowY = Math.min(height - ry * 0.35, fp.footY + ry * 0.12);
+      const intensity = Math.max(0.15, Math.min(0.95, backdrop.contactShadowIntensity ?? 0.62));
+      ctx.save();
+      ctx.translate(fp.centerX, shadowY);
+      ctx.scale(1, ry / rx);
+      const grad = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+      grad.addColorStop(0, `rgba(2, 6, 23, ${intensity.toFixed(2)})`);
+      grad.addColorStop(0.55, `rgba(2, 6, 23, ${(intensity * 0.45).toFixed(2)})`);
+      grad.addColorStop(1, 'rgba(2, 6, 23, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 4. Optional VFX Rim Glow behind subject edge
+  if (backdrop.rimGlow) {
+    const rimInt = Math.max(0.15, Math.min(1, backdrop.rimGlowIntensity ?? 0.72));
+    const [rr, rg, rb] = hexToRgb(backdrop.rimGlowColor || '#22D3EE');
+    const blur = Math.max(10, Math.round(Math.min(width, height) * 0.032 * rimInt));
+    ctx.save();
+    ctx.shadowColor = `rgba(${rr}, ${rg}, ${rb}, ${Math.min(0.95, rimInt * 0.92).toFixed(2)})`;
+    ctx.shadowBlur = blur;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.drawImage(fgCanvas, 0, 0);
+    ctx.restore();
+  }
+
+  // 5. Optional Studio Drop Shadow + crisp Foreground draw
   if (backdrop.dropShadow) {
     ctx.save();
     const intensity = Math.max(0.1, Math.min(1, backdrop.shadowIntensity ?? 0.45));
@@ -442,13 +649,13 @@ export async function renderSessionToBlob(
 export async function removeBackgroundWithAI(
   file: File,
   onProgress?: (pct: number, label: string) => void,
-  model: AiMattingModel = 'isnet_fp16'
+  model: AiMattingModel | LegacyAiMattingModel = 'briaai/RMBG-1.4'
 ): Promise<ProcessedOutput> {
   const session = await runNeuralSegmentationSession(file, { model, onProgress });
   const blob = await renderSessionToBlob(
     session,
     session.baseAlpha,
-    { chokePx: 0, featherPx: 0.8, decontaminate: 0.5 },
+    { chokePx: 0, featherPx: 0.75, decontaminate: 0.55 },
     { type: 'transparent' },
     'image/png'
   );

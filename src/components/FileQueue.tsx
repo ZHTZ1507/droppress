@@ -17,20 +17,23 @@ import {
 import { useState } from 'react';
 import { copyTextSafely } from '../lib/appLinks';
 import { computeSavings, formatBytes, formatDuration } from '../lib/format';
-import { getKindDisplayLabel, type Translations } from '../lib/i18n';
+import { getKindDisplayLabel, type SupportedLocale, type Translations } from '../lib/i18n';
 import {
   copyBlobToClipboard,
   formatSavingsHeadline,
   generateSavingsCardBlob,
 } from '../lib/shareCard';
+import type { ToolModule } from '../lib/smartRouter';
 import type { DropItem } from '../lib/types';
 import { triggerDownload } from '../lib/zipExporter';
 import { ProgressRing } from './ProgressRing';
+import { SendToMenu } from './SendToMenu';
 
 interface FileQueueProps {
   items: DropItem[];
   isPro: boolean;
   selectedId: string | null;
+  locale?: SupportedLocale;
   t: Translations;
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
@@ -41,6 +44,7 @@ interface FileQueueProps {
   onCompareItem: (item: DropItem) => void;
   onRequestProForReorder: () => void;
   onOpenStudio?: (tool: 'photo' | 'design' | 'pdf') => void;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
   onNotify?: (tone: 'info' | 'success' | 'error', message: string) => void;
 }
 
@@ -48,6 +52,7 @@ export function FileQueue({
   items,
   isPro,
   selectedId,
+  locale = 'en',
   t,
   onSelect,
   onRemove,
@@ -58,6 +63,7 @@ export function FileQueue({
   onCompareItem,
   onRequestProForReorder,
   onOpenStudio,
+  onSendTo,
   onNotify,
 }: FileQueueProps) {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
@@ -390,6 +396,16 @@ export function FileQueue({
                       >
                         <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
+                      {onSendTo && (
+                        <SendToMenu
+                          file={item.output.blob}
+                          filename={item.output.filename}
+                          mimeType={item.output.mimeType}
+                          excludeTool="media"
+                          locale={locale}
+                          onSendTo={onSendTo}
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => onDownloadItem(item)}

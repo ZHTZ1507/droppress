@@ -23,7 +23,7 @@ import {
   formatSavingsHeadline,
   generateSavingsCardBlob,
 } from '../lib/shareCard';
-import { formatSavedBanner } from '../lib/smartRouter';
+import { formatSavedBanner, type ToolModule } from '../lib/smartRouter';
 import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import { triggerDownload } from '../lib/zipExporter';
 import type {
@@ -40,6 +40,7 @@ import type {
 import { UX_LOCALES } from '../lib/uxLocales';
 import { AdvancedAccordion } from './AdvancedAccordion';
 import { ConfettiBurst } from './ConfettiBurst';
+import { SendToMenu } from './SendToMenu';
 
 export type InspectorTab = 'image' | 'pdf' | 'video';
 
@@ -74,6 +75,7 @@ interface InspectorPanelProps {
   bgAiProgress: { pct: number; label: string } | null;
   onOpenSavePreset: () => void;
   onOpenProModal: () => void;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
   onNotify?: (tone: 'info' | 'success' | 'error', message: string) => void;
 }
 
@@ -124,6 +126,7 @@ export function InspectorPanel({
   bgAiProgress,
   onOpenSavePreset,
   onOpenProModal,
+  onSendTo,
   onNotify,
 }: InspectorPanelProps) {
   const u = UX_LOCALES[locale];
@@ -297,6 +300,16 @@ export function InspectorPanel({
                 >
                   <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
+                {onSendTo && completedItems[0]?.output && (
+                  <SendToMenu
+                    file={completedItems[0].output.blob}
+                    filename={completedItems[0].output.filename}
+                    mimeType={completedItems[0].output.mimeType}
+                    excludeTool="media"
+                    locale={locale}
+                    onSendTo={onSendTo}
+                  />
+                )}
               </div>
             )}
             {completedCount > 1 && (

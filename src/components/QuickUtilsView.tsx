@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import {
   Check,
   Copy,
@@ -179,6 +178,7 @@ export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNoti
     const lines = csvBatch.trim().split(/\r?\n/).filter(Boolean);
     if (lines.length < 1) return;
     const startIdx = lines[0].toLowerCase().includes('url') ? 1 : 0;
+    const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
     let count = 0;
     for (let i = startIdx; i < lines.length; i++) {

@@ -1,5 +1,17 @@
-import { ChevronDown, Download, FolderLock, Globe, Search, X } from 'lucide-react';
-import { useState } from 'react';
+import {
+  ChevronDown,
+  Download,
+  FolderLock,
+  Globe,
+  Plane,
+  Search,
+  StickyNote,
+  Volume2,
+  VolumeX,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   LOCALE_META,
@@ -8,6 +20,7 @@ import {
   type Translations,
 } from '../lib/i18n';
 import { POLISH_LOCALES } from '../lib/polishLocales';
+import { getPowerCopy } from '../lib/powerLocales';
 import type { ThemeId } from '../lib/themes';
 import { VAULT_LOCALES } from '../lib/vaultLocales';
 import { DropPressLogo } from './DropPressLogo';
@@ -21,6 +34,12 @@ interface HeaderProps {
   resolvedLocale: SupportedLocale;
   isMac: boolean;
   t: Translations;
+  airplaneMode: boolean;
+  soundEnabled: boolean;
+  scratchpadOpen: boolean;
+  onToggleAirplaneMode: () => void;
+  onToggleSound: () => void;
+  onToggleScratchpad: () => void;
   onSelectTheme: (id: ThemeId) => void;
   onChangeLocale: (pref: LocalePreference) => void;
   onResetToDropzone: () => void;
@@ -36,6 +55,12 @@ export function Header({
   resolvedLocale,
   isMac,
   t,
+  airplaneMode,
+  soundEnabled,
+  scratchpadOpen,
+  onToggleAirplaneMode,
+  onToggleSound,
+  onToggleScratchpad,
   onSelectTheme,
   onChangeLocale,
   onResetToDropzone,
@@ -44,23 +69,39 @@ export function Header({
 }: HeaderProps) {
   const v = VAULT_LOCALES[resolvedLocale];
   const p = POLISH_LOCALES[resolvedLocale];
+  const pw = getPowerCopy(resolvedLocale);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   const showInstallBtn = !isInstalled && (isInstallable || isIOS);
+  const isOfflineOrAirplane = !isOnline || airplaneMode;
 
   return (
     <>
-      <header className="dp-header pt-safe relative z-30 flex min-h-12 w-full shrink-0 items-center justify-between gap-1.5 border-b px-2.5 backdrop-blur-xl sm:gap-3 sm:px-4">
+      <header className="dp-header pt-safe relative z-30 flex min-h-12 w-full shrink-0 items-center justify-between gap-1.5 border-b px-2.5 backdrop-blur-xl sm:gap-2.5 sm:px-4">
         {/* Zone 1: Luminous Prism Logo + Metallic Wordmark + Active Tool Title */}
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           <button
             type="button"
             onClick={onResetToDropzone}
             className="dp-logo-trigger touch-manipulation flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg pr-1 focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             <DropPressLogo size={24} />
-            <span className="dp-wordmark font-display hidden text-[15px] font-bold tracking-tight min-[360px]:inline sm:text-[16px]">
+            <span className="dp-wordmark font-display hidden text-[15px] font-bold tracking-tight min-[375px]:inline sm:text-[16px]">
               DropPress
             </span>
           </button>
@@ -69,20 +110,71 @@ export function Header({
             /
           </span>
           <span
-            className="hidden max-w-[200px] truncate text-[12.5px] font-medium sm:inline"
+            className="hidden max-w-[160px] truncate text-[12.5px] font-medium xl:max-w-[200px] sm:inline"
             style={{ color: 'var(--text-secondary)' }}
           >
             {activeToolTitle}
           </span>
         </div>
 
-        {/* Zone 2: Quick Search Bar (Ctrl+K) */}
-        <div className="hidden flex-1 justify-center md:flex">
+        {/* Zone 2: Live Offline Trust Pill + Quick Search Bar (Ctrl+K) */}
+        <div className="hidden min-w-0 flex-1 items-center justify-center gap-2 md:flex">
+          <div
+            data-testid="header-trust-pill"
+            className="inline-flex h-7 max-w-full shrink items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-colors"
+            style={{
+              borderColor: isOfflineOrAirplane
+                ? 'rgba(251, 191, 36, 0.35)'
+                : 'rgba(74, 222, 128, 0.28)',
+              backgroundColor: isOfflineOrAirplane
+                ? 'rgba(251, 191, 36, 0.09)'
+                : 'rgba(34, 197, 94, 0.08)',
+              color: isOfflineOrAirplane ? '#FDE68A' : '#86EFAC',
+            }}
+          >
+            {isOfflineOrAirplane ? (
+              <WifiOff className="h-3 w-3 shrink-0 text-[#FBBF24]" aria-hidden="true" />
+            ) : (
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#4ADE80] opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#4ADE80]" />
+              </span>
+            )}
+            <span className="hidden truncate xl:inline">
+              {isOfflineOrAirplane ? pw.trustOffline : pw.trustLocal}
+            </span>
+            <span className="truncate xl:hidden">
+              {isOfflineOrAirplane ? 'Offline Ready' : '0 Bytes Uploaded'}
+            </span>
+            <button
+              type="button"
+              data-testid="airplane-mode-toggle"
+              onClick={onToggleAirplaneMode}
+              aria-pressed={airplaneMode}
+              title={airplaneMode ? pw.airplaneActive : pw.testAirplane}
+              className="ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold transition-colors"
+              style={{
+                borderColor: airplaneMode
+                  ? 'rgba(251, 191, 36, 0.5)'
+                  : 'var(--border-hairline)',
+                backgroundColor: airplaneMode
+                  ? 'rgba(251, 191, 36, 0.22)'
+                  : 'rgba(255, 255, 255, 0.06)',
+                color: airplaneMode ? '#FEF08A' : 'var(--text-secondary)',
+              }}
+            >
+              <Plane className="h-2.5 w-2.5" aria-hidden="true" />
+              <span className="hidden 2xl:inline">
+                {airplaneMode ? pw.airplaneActive : pw.testAirplane}
+              </span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onOpenCommandPalette}
             aria-label={t.cmdOpenPalette}
-            className="dp-surface-btn inline-flex h-8 w-full max-w-[280px] items-center justify-between gap-2 rounded-lg border px-2.5 text-[12px] transition-all"
+            className="dp-surface-btn inline-flex h-8 w-full max-w-[230px] items-center justify-between gap-2 rounded-lg border px-2.5 text-[12px] transition-all"
             style={{ color: 'var(--text-secondary)' }}
           >
             <span className="inline-flex min-w-0 items-center gap-2">
@@ -101,8 +193,8 @@ export function Header({
           </button>
         </div>
 
-        {/* Zone 3: Install App + Theme Switcher + Language Selector + My Vault */}
-        <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-2">
+        {/* Zone 3: Search (mobile) + Scratchpad + Sound + Install + Theme + Language + My Vault */}
+        <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             onClick={onOpenCommandPalette}
@@ -110,6 +202,53 @@ export function Header({
             className="dp-surface-btn touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-lg border md:hidden"
           >
             <Search className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="scratchpad-toggle"
+            onClick={onToggleScratchpad}
+            aria-pressed={scratchpadOpen}
+            aria-label={pw.scratchpadBtn}
+            title={pw.scratchpadBtn}
+            className="dp-surface-btn touch-manipulation hidden h-8 shrink-0 items-center justify-center rounded-lg border transition-all sm:inline-flex sm:w-auto sm:gap-1.5 sm:px-2"
+            style={
+              scratchpadOpen
+                ? {
+                    borderColor: 'var(--accent-border)',
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-text)',
+                  }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            <StickyNote className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden text-[11.5px] font-medium xl:inline">Alt+N</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="sound-toggle"
+            onClick={onToggleSound}
+            aria-pressed={soundEnabled}
+            aria-label={soundEnabled ? pw.soundOn : pw.soundOff}
+            title={soundEnabled ? pw.soundOn : pw.soundOff}
+            className="dp-surface-btn touch-manipulation inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-all sm:h-8 sm:w-8"
+            style={
+              soundEnabled
+                ? {
+                    borderColor: 'var(--accent-border)',
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-text)',
+                  }
+                : { color: 'var(--text-muted)' }
+            }
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
           </button>
 
           {showInstallBtn && (
@@ -151,7 +290,7 @@ export function Header({
               aria-label={t.ariaLanguage}
               value={localePref}
               onChange={(e) => onChangeLocale(e.target.value as LocalePreference)}
-              className="touch-manipulation absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-lg border opacity-0 focus:outline-none sm:static sm:h-8 sm:w-auto sm:max-w-[165px] sm:pl-7 sm:pr-7 sm:text-[12px] sm:font-medium sm:opacity-100"
+              className="touch-manipulation absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-lg border opacity-0 focus:outline-none sm:static sm:h-8 sm:w-auto sm:max-w-[172px] sm:pl-7 sm:pr-7 sm:text-[12px] sm:font-medium sm:opacity-100"
               style={{
                 borderColor: 'var(--border-hairline)',
                 backgroundColor: 'var(--bg-elevated)',

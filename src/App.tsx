@@ -26,10 +26,12 @@ import { CompareModal } from './components/CompareModal';
 import { DropzoneEmpty, type QuickStartTask } from './components/DropzoneEmpty';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FileQueue } from './components/FileQueue';
+import { FloatingScratchpad } from './components/FloatingScratchpad';
 import { FooterBar } from './components/FooterBar';
 import { Header } from './components/Header';
 import { HowItWorksModal, type TourStep } from './components/HowItWorksModal';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
+import { OnboardingSpotlight } from './components/OnboardingSpotlight';
 import { PresetsModal } from './components/PresetsModal';
 import { PrivacyModal } from './components/PrivacyModal';
 import { ProModal } from './components/ProModal';
@@ -67,6 +69,20 @@ import {
   validateCustomPreset,
 } from './lib/presets';
 import {
+  accumulateRetentionStats,
+  isCelebrationSavings,
+  isSpotlightDismissed,
+  loadPinnedTools,
+  loadRetentionStats,
+  loadSoundEnabled,
+  savePinnedTools,
+  saveRetentionStats,
+  saveSoundEnabled,
+  setSpotlightDismissed,
+  togglePinnedTool,
+  type RetentionStats,
+} from './lib/retentionStats';
+import {
   BROKEN_JSON_SAMPLE,
   createSamplePdfFile,
   createSamplePhotoFile,
@@ -76,6 +92,7 @@ import { detectLargeFiles, isShortcutsCheatSheetKey, type LargeFileReport } from
 import { POLISH_LOCALES } from './lib/polishLocales';
 import type { QuickRecipe } from './lib/shareCard';
 import { routeDroppedFiles } from './lib/smartRouter';
+import { playCompleteChime, playDropPop } from './lib/soundFx';
 import { STUDIO3D_LOCALES } from './lib/studio3dLocales';
 import { STUDIO_TRANSLATIONS } from './lib/studioI18n';
 import { activateWaitingServiceWorker, registerAppServiceWorker } from './lib/swRegister';
@@ -96,6 +113,7 @@ import type {
   VideoSettings,
 } from './lib/types';
 import {
+  batchRenameVaultEntries,
   clearVault,
   deleteVaultEntry,
   listVaultEntries,
@@ -216,7 +234,8 @@ export default function App() {
   const [audioSeed, setAudioSeed] = useState<{ file: File; token: number } | null>(null);
   const [textSeed, setTextSeed] = useState<{ file: File; token: number } | null>(null);
   const [studio3dSeed, setStudio3dSeed] = useState<{ file: File; token: number } | null>(null);
-  const [photoSeed] = useState<{ file: File; token: number } | null>(null);
+  const [photoSeed, setPhotoSeed] = useState<{ file: File; token: number } | null>(null);
+  const [designSeed, setDesignSeed] = useState<{ file: File; token: number } | null>(null);
   const [license, setLicense] = useState<VerifiedLicense | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
@@ -232,6 +251,12 @@ export default function App() {
   const [vaultEntries, setVaultEntries] = useState<VaultRecord[]>([]);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [loadingSample, setLoadingSample] = useState<'photo' | 'video' | 'pdf' | null>(null);
+  const [airplaneMode, setAirplaneMode] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [spotlightOpen, setSpotlightOpen] = useState<boolean>(() => !isSpotlightDismissed());
+  const [pinnedTools, setPinnedTools] = useState<ToolModule[]>(() => loadPinnedTools());
+  const [retentionStats, setRetentionStats] = useState<RetentionStats>(() => loadRetentionStats());
   const [resolvedShortLink, setResolvedShortLink] = useState<{
     id: string;
     url: string;
@@ -391,6 +416,17 @@ export default function App() {
     }
   }, []);
 
+  const handleBatchRenameVault = useCallback(
+    async (updates: { id: string; nextName: string }[]) => {
+      const changed = await batchRenameVaultEntries(updates);
+      if (changed.length > 0) {
+        const byId = new Map(changed.map((rec) => [rec.id, rec]));
+        setVaultEntries((prev) => prev.map((r) => byId.get(r.id) ?? r));
+      }
+    },
+    []
+  );
+
   const handleDeleteVaultEntry = useCallback(async (id: string) => {
     await deleteVaultEntry(id);
     setVaultEntries((prev) => prev.filter((r) => r.id !== id));
@@ -402,6 +438,40 @@ export default function App() {
     itemVaultIdRef.current.clear();
     setVaultEntries([]);
   }, []);
+
+  const handleToggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      saveSoundEnabled(next);
+      if (next) playCompleteChime(false, true);
+      return next;
+    });
+  }, []);
+
+  const handleTogglePinTool = useCallback((tool: ToolModule) => {
+    setPinnedTools((prev) => {
+      const next = togglePinnedTool(prev, tool);
+      savePinnedTools(next);
+      return next;
+    });
+  }, []);
+
+  const handleDismissSpotlight = useCallback(() => {
+    setSpotlightDismissed(true);
+    setSpotlightOpen(false);
+  }, []);
+
+  const recordLocalProcessing = useCallback(
+    (originalBytes: number, outputBytes: number, forceCelebrate = false) => {
+      setRetentionStats((prev) => {
+        const next = accumulateRetentionStats(prev, originalBytes, outputBytes, 1);
+        saveRetentionStats(next);
+        return next;
+      });
+      playCompleteChime(forceCelebrate || isCelebrationSavings(originalBytes, outputBytes), soundEnabled);
+    },
+    [soundEnabled]
+  );
 
   const handleOpenPrivacy = useCallback(() => {
     setPrivacyOpen(true);
@@ -432,6 +502,8 @@ export default function App() {
       // Ignore storage quota or sandbox errors
     }
     setCustomPresets([]);
+    setPinnedTools([]);
+    setRetentionStats({ bytesSaved: 0, filesProcessed: 0 });
     showToast('success', 'All local vault files, presets, and workspace data cleared.');
   }, [handleClearVault, showToast]);
 
@@ -447,6 +519,7 @@ export default function App() {
       const list = Array.from(incoming).filter((f) => f && f.size >= 0);
       if (list.length === 0) return;
 
+      playDropPop(soundEnabled);
       setMediaQuickMode(null);
 
       // Memory guardrail: warn non-blockingly when dropped files exceed 250 MB
@@ -599,7 +672,79 @@ export default function App() {
         }
       });
     },
-    [handleSaveToVault, showToast, t.navMedia, t.navPdf, t.navVideo, t.toastUnsupported, t.toastUnsupportedFlagged, u.smartRoutedToast]
+    [handleSaveToVault, showToast, soundEnabled, t.navMedia, t.navPdf, t.navVideo, t.toastUnsupported, t.toastUnsupportedFlagged, u.smartRoutedToast]
+  );
+
+  const handleSendToTool = useCallback(
+    async (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => {
+      const token = Date.now();
+      if (action === 'ocr-text') {
+        showToast('info', 'Running local OCR text extraction...');
+        try {
+          const { extractTextFromImageFile } = await import('./lib/ocrEngine');
+          const extracted = await extractTextFromImageFile(payloadFile);
+          const safeText = extracted || 'No readable text detected in this image.';
+          const txtFile = new File([safeText], 'ocr-extracted.txt', { type: 'text/plain' });
+          setTextSeed({ file: txtFile, token: Date.now() });
+          setActiveTool('text');
+          setVaultOpen(false);
+          showToast('success', extracted ? 'Extracted text opened in Text Polisher.' : 'No text detected in image.');
+        } catch (err) {
+          showToast('error', err instanceof Error ? err.message : 'Local OCR failed.');
+        }
+        return;
+      }
+
+      if (targetTool === 'media') {
+        addFiles([payloadFile]);
+      } else if (targetTool === 'photo') {
+        setPhotoSeed({ file: payloadFile, token });
+      } else if (targetTool === 'design') {
+        setDesignSeed({ file: payloadFile, token });
+      } else if (targetTool === 'studio3d') {
+        setStudio3dSeed({ file: payloadFile, token });
+      } else if (targetTool === 'pdf') {
+        setPdfSeed({ file: payloadFile, token });
+      } else if (targetTool === 'video') {
+        setVideoSeed({ file: payloadFile, token });
+      } else if (targetTool === 'audio') {
+        setAudioSeed({ file: payloadFile, token });
+      } else if (targetTool === 'text') {
+        setTextSeed({ file: payloadFile, token });
+      } else if (targetTool === 'code') {
+        try {
+          const code = await payloadFile.text();
+          setCodeSample({ code, token });
+        } catch {
+          // ignore read error
+        }
+      }
+
+      setActiveTool(targetTool);
+      setVaultOpen(false);
+      showToast('info', fmt(u.smartRoutedToast, { name: payloadFile.name }));
+    },
+    [addFiles, showToast, u.smartRoutedToast]
+  );
+
+  const handleResumeVaultEntry = useCallback(
+    (entry: VaultRecord) => {
+      const file = new File([entry.blob], entry.name, { type: entry.mimeType || entry.blob.type });
+      const targetTool: ToolModule =
+        entry.kind === 'video'
+          ? 'video'
+          : entry.kind === 'pdf'
+            ? 'pdf'
+            : entry.kind === 'audio'
+              ? 'audio'
+              : entry.kind === 'text'
+                ? 'text'
+                : entry.kind === 'code'
+                  ? 'code'
+                  : 'photo';
+      void handleSendToTool(targetTool, file, 'route');
+    },
+    [handleSendToTool]
   );
 
   const handleOpenPicker = useCallback(() => {
@@ -843,6 +988,7 @@ export default function App() {
             return { ...row, status: 'done', progress: 100, output: result, error: undefined };
           })
         );
+        recordLocalProcessing(item.file.size, result.size, isCelebrationSavings(item.file.size, result.size));
         void handleSaveToVault({
           file: result.blob,
           name: result.filename,
@@ -860,7 +1006,7 @@ export default function App() {
         showToast('error', msg);
       }
     },
-    [handleSaveToVault, showToast, t.toastBgEraseFailed, t.toastSolidBgErased, u.cardBgTitle]
+    [handleSaveToVault, recordLocalProcessing, showToast, t.toastBgEraseFailed, t.toastSolidBgErased, u.cardBgTitle]
   );
 
   // Lazy-loaded Pro AI Background Removal (ONNX/WASM) with progress bar
@@ -889,6 +1035,7 @@ export default function App() {
             return { ...row, status: 'done', progress: 100, output: result, error: undefined };
           })
         );
+        recordLocalProcessing(item.file.size, result.size, true);
         void handleSaveToVault({
           file: result.blob,
           name: result.filename,
@@ -909,7 +1056,7 @@ export default function App() {
         setBgAiProgress(null);
       }
     },
-    [handleSaveToVault, isPro, showToast, t.toastAiFailed, t.toastAiInit, t.toastAiSaved, t.toastAiUnavailable, u.cardBgTitle]
+    [handleSaveToVault, isPro, recordLocalProcessing, showToast, t.toastAiFailed, t.toastAiInit, t.toastAiSaved, t.toastAiUnavailable, u.cardBgTitle]
   );
 
   const handleCancelProcessing = useCallback(() => {
@@ -961,6 +1108,7 @@ export default function App() {
           );
           triggerDownload(mergedOutput.url, mergedOutput.filename);
           const totalPdfOrig = pdfItems.reduce((sum, p) => sum + p.file.size, 0);
+          recordLocalProcessing(totalPdfOrig, mergedOutput.size, isCelebrationSavings(totalPdfOrig, mergedOutput.size));
           void handleSaveToVault({
             file: mergedOutput.blob,
             name: mergedOutput.filename,
@@ -1047,6 +1195,7 @@ export default function App() {
               return { ...row, status: 'done', progress: 100, output: result, error: undefined };
             })
           );
+          recordLocalProcessing(item.file.size, result.size, isCelebrationSavings(item.file.size, result.size));
           void handleSaveToVault({
             file: result.blob,
             name: result.filename,
@@ -1079,7 +1228,7 @@ export default function App() {
       setIsProcessing(false);
       abortRef.current = null;
     }
-  }, [activeTab, handleSaveToVault, imageSettings, isPro, isProcessing, pdfSettings, showToast, t, videoSettings]);
+  }, [activeTab, handleSaveToVault, imageSettings, isPro, isProcessing, pdfSettings, recordLocalProcessing, showToast, t, videoSettings]);
 
   // Global drag-and-drop listeners
   useEffect(() => {
@@ -1155,8 +1304,15 @@ export default function App() {
         return;
       }
 
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setScratchpadOpen((prev) => !prev);
+        return;
+      }
+
       if (e.key === 'Escape') {
         setCommandOpen(false);
+        setScratchpadOpen(false);
         setTourOpen(false);
         setProModalOpen(false);
         handleClosePrivacy();
@@ -1312,6 +1468,12 @@ export default function App() {
         resolvedLocale={resolvedLocale}
         isMac={isMac}
         t={t}
+        airplaneMode={airplaneMode}
+        soundEnabled={soundEnabled}
+        scratchpadOpen={scratchpadOpen}
+        onToggleAirplaneMode={() => setAirplaneMode((v) => !v)}
+        onToggleSound={handleToggleSound}
+        onToggleScratchpad={() => setScratchpadOpen((v) => !v)}
         onSelectTheme={handleSelectTheme}
         onChangeLocale={handleChangeLocale}
         onResetToDropzone={() => {
@@ -1485,6 +1647,17 @@ export default function App() {
                   locale={resolvedLocale}
                   t={t}
                   loadingSample={loadingSample}
+                  airplaneMode={airplaneMode}
+                  retentionStats={retentionStats}
+                  pinnedTools={pinnedTools}
+                  latestVaultEntry={vaultEntries[0] ?? null}
+                  onToggleAirplaneMode={() => setAirplaneMode((v) => !v)}
+                  onTogglePinTool={handleTogglePinTool}
+                  onSelectPinnedTool={(tool) => {
+                    setMediaQuickMode(null);
+                    setActiveTool(tool);
+                  }}
+                  onResumeVaultEntry={handleResumeVaultEntry}
                   onOpenPicker={handleOpenPicker}
                   onQuickStart={handleQuickStart}
                   onRunRecipe={handleRunRecipe}
@@ -1499,6 +1672,7 @@ export default function App() {
                   items={items}
                   isPro={isPro}
                   selectedId={selectedItem?.id ?? null}
+                  locale={resolvedLocale}
                   t={t}
                   onSelect={(id) => {
                     setSelectedId(id);
@@ -1515,6 +1689,7 @@ export default function App() {
                   onCompareItem={(item) => setCompareItem(item)}
                   onRequestProForReorder={() => setProModalOpen(true)}
                   onOpenStudio={(tool) => setActiveTool(tool)}
+                  onSendTo={handleSendToTool}
                   onNotify={showToast}
                 />
                 <InspectorPanel
@@ -1548,6 +1723,7 @@ export default function App() {
                   bgAiProgress={bgAiProgress}
                   onOpenSavePreset={() => setPresetsModalOpen(true)}
                   onOpenProModal={() => setProModalOpen(true)}
+                  onSendTo={handleSendToTool}
                   onNotify={showToast}
                 />
               </main>
@@ -1557,6 +1733,8 @@ export default function App() {
             <AllToolsView
               locale={resolvedLocale}
               t={t}
+              pinnedTools={pinnedTools}
+              onTogglePinTool={handleTogglePinTool}
               onSelectTool={(tool) => {
                 setMediaQuickMode(null);
                 setActiveTool(tool);
@@ -1577,6 +1755,15 @@ export default function App() {
                   initialFile={photoSeed}
                   onNotify={showToast}
                   onSaveToVault={handleSaveToVault}
+                  onSendTo={handleSendToTool}
+                  onOpenTextWithOcr={(ocrContent) => {
+                    const txtFile = new File([ocrContent], 'ocr-extracted.txt', {
+                      type: 'text/plain',
+                    });
+                    setTextSeed({ file: txtFile, token: Date.now() });
+                    setActiveTool('text');
+                  }}
+                  onRecordSavings={recordLocalProcessing}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -1599,6 +1786,8 @@ export default function App() {
                   onNotify={showToast}
                   onOpenPhotoBundle={() => setActiveTool('photo')}
                   onSaveToVault={handleSaveToVault}
+                  onSendTo={handleSendToTool}
+                  onRecordSavings={recordLocalProcessing}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -1614,8 +1803,11 @@ export default function App() {
               <Suspense fallback={lazyFallback}>
                 <DesignStudioView
                   locale={resolvedLocale}
+                  initialFile={designSeed}
                   onNotify={showToast}
                   onSaveToVault={handleSaveToVault}
+                  onSendTo={handleSendToTool}
+                  onRecordSavings={recordLocalProcessing}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -1634,6 +1826,8 @@ export default function App() {
                   initialFile={studio3dSeed}
                   onNotify={showToast}
                   onSaveToVault={handleSaveToVault}
+                  onSendTo={handleSendToTool}
+                  onRecordSavings={recordLocalProcessing}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -1680,6 +1874,8 @@ export default function App() {
                   onOpenProModal={() => setProModalOpen(true)}
                   onNotify={showToast}
                   onSaveToVault={handleSaveToVault}
+                  onSendTo={handleSendToTool}
+                  onRecordSavings={recordLocalProcessing}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -1754,6 +1950,9 @@ export default function App() {
       <FooterBar
         locale={resolvedLocale}
         t={t}
+        airplaneMode={airplaneMode}
+        retentionStats={retentionStats}
+        onToggleAirplaneMode={() => setAirplaneMode((v) => !v)}
         onOpenPresets={() => setPresetsModalOpen(true)}
         onOpenProModal={() => setProModalOpen(true)}
         onOpenPrivacy={handleOpenPrivacy}
@@ -1767,6 +1966,8 @@ export default function App() {
         locale={resolvedLocale}
         onClose={() => setVaultOpen(false)}
         onRename={handleRenameVaultEntry}
+        onBatchRename={handleBatchRenameVault}
+        onSendTo={handleSendToTool}
         onDelete={handleDeleteVaultEntry}
         onClearAll={handleClearVault}
         onNotify={showToast}
@@ -1825,6 +2026,8 @@ export default function App() {
           });
           showToast('success', `${output.filename} (${formatBytes(output.size)})`);
         }}
+        onSendTo={handleSendToTool}
+        onRecordSavings={recordLocalProcessing}
         onNotify={showToast}
       />
 
@@ -1870,6 +2073,11 @@ export default function App() {
         locale={resolvedLocale}
         presets={allPresets}
         t={t}
+        airplaneMode={airplaneMode}
+        soundEnabled={soundEnabled}
+        onToggleScratchpad={() => setScratchpadOpen((v) => !v)}
+        onToggleAirplaneMode={() => setAirplaneMode((v) => !v)}
+        onToggleSound={handleToggleSound}
         onClose={() => setCommandOpen(false)}
         onSelectTheme={handleSelectTheme}
         onSelectTool={setActiveTool}
@@ -1888,6 +2096,18 @@ export default function App() {
         onOpenPrivacy={handleOpenPrivacy}
         onOpenShortcuts={() => setShortcutsModalOpen(true)}
         onOpenProModal={() => setProModalOpen(true)}
+      />
+
+      <FloatingScratchpad
+        isOpen={scratchpadOpen}
+        locale={resolvedLocale}
+        onClose={() => setScratchpadOpen(false)}
+      />
+
+      <OnboardingSpotlight
+        isOpen={spotlightOpen}
+        locale={resolvedLocale}
+        onDismiss={handleDismissSpotlight}
       />
 
       {toast && (

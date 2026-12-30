@@ -29,7 +29,7 @@ import {
   formatSavingsHeadline,
   generateSavingsCardBlob,
 } from '../lib/shareCard';
-import { formatSavedBanner } from '../lib/smartRouter';
+import { formatSavedBanner, type ToolModule } from '../lib/smartRouter';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import type { ProcessedOutput, VideoSettings } from '../lib/types';
@@ -47,6 +47,7 @@ import type { VaultRecord } from '../lib/vaultModel';
 import { AdvancedAccordion } from './AdvancedAccordion';
 import { ConfettiBurst } from './ConfettiBurst';
 import { ProgressRing } from './ProgressRing';
+import { SendToMenu } from './SendToMenu';
 import { ToolStepHeader } from './ToolStepHeader';
 
 interface VideoShrinkerViewProps {
@@ -58,6 +59,8 @@ interface VideoShrinkerViewProps {
   onNotify: (tone: 'info' | 'success' | 'error', message: string) => void;
   onOpenPhotoBundle?: () => void;
   onSaveToVault?: (input: SaveVaultFileInput) => Promise<VaultRecord | void>;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
+  onRecordSavings?: (originalBytes: number, outputBytes: number, celebrate?: boolean) => void;
 }
 
 const TARGET_PRESETS = [
@@ -100,6 +103,8 @@ export function VideoShrinkerView({
   onNotify,
   onOpenPhotoBundle,
   onSaveToVault,
+  onSendTo,
+  onRecordSavings,
 }: VideoShrinkerViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const sp = STUDIO_PRO_LOCALES[locale];
@@ -268,6 +273,7 @@ export function VideoShrinkerView({
       );
       if (output?.url) URL.revokeObjectURL(output.url);
       setOutput(result);
+      onRecordSavings?.(file.size, result.size, true);
       onNotify('success', fmt(t.videoReadyToast, { size: formatBytes(result.size) }));
       if (onSaveToVault) {
         void onSaveToVault({
@@ -319,6 +325,7 @@ export function VideoShrinkerView({
       });
       if (output?.url) URL.revokeObjectURL(output.url);
       setOutput(gifOut);
+      onRecordSavings?.(file.size, gifOut.size, true);
       onNotify('success', `${gifOut.filename} (${formatBytes(gifOut.size)})`);
       if (onSaveToVault) {
         void onSaveToVault({
@@ -550,6 +557,16 @@ export function VideoShrinkerView({
                       <Download className="h-4 w-4" aria-hidden="true" />
                       {u.downloadResult}
                     </button>
+                    {onSendTo && (
+                      <SendToMenu
+                        file={output.blob}
+                        filename={output.filename}
+                        mimeType={output.mimeType}
+                        excludeTool="video"
+                        locale={locale}
+                        onSendTo={onSendTo}
+                      />
+                    )}
                   </div>
                 </div>
               )}

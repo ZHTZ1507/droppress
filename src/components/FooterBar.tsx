@@ -1,17 +1,23 @@
-import { Bug, Check, Share2, WifiOff } from 'lucide-react';
+import { Bug, Check, Plane, Share2, Sparkles, WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   DROPPRESS_ISSUES_URL,
   DROPPRESS_SHARE_URL,
   copyTextSafely,
 } from '../lib/appLinks';
+import { formatBytes } from '../lib/format';
 import type { SupportedLocale, Translations } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
 import { POLISH_LOCALES } from '../lib/polishLocales';
+import { getPowerCopy } from '../lib/powerLocales';
+import type { RetentionStats } from '../lib/retentionStats';
 
 interface FooterBarProps {
   locale: SupportedLocale;
   t: Translations;
+  airplaneMode: boolean;
+  retentionStats: RetentionStats;
+  onToggleAirplaneMode: () => void;
   onOpenPresets?: () => void;
   onOpenProModal: () => void;
   onOpenShortcuts: () => void;
@@ -22,6 +28,9 @@ interface FooterBarProps {
 export function FooterBar({
   locale,
   t,
+  airplaneMode,
+  retentionStats,
+  onToggleAirplaneMode,
   onOpenPresets,
   onOpenProModal,
   onOpenShortcuts,
@@ -29,6 +38,7 @@ export function FooterBar({
   onNotify,
 }: FooterBarProps) {
   const p = POLISH_LOCALES[locale];
+  const pw = getPowerCopy(locale);
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
   const [isOnline, setIsOnline] = useState(
@@ -59,16 +69,46 @@ export function FooterBar({
     }
   };
 
+  const isOfflineOrAirplane = !isOnline || airplaneMode;
+
   return (
     <footer className="dp-footer hidden h-9 shrink-0 items-center justify-between gap-3 border-t px-5 text-[11.5px] backdrop-blur-xl sm:px-6 lg:flex">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span>{t.localOnly}</span>
-        {!isOnline && (
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          {isOfflineOrAirplane ? (
+            <WifiOff className="h-3.5 w-3.5 text-[#FBBF24]" aria-hidden="true" />
+          ) : (
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#4ADE80]" aria-hidden="true" />
+          )}
+          <span style={{ color: isOfflineOrAirplane ? '#FDE68A' : 'var(--text-secondary)' }}>
+            {isOfflineOrAirplane ? pw.trustOffline : pw.trustLocal}
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={onToggleAirplaneMode}
+          aria-pressed={airplaneMode}
+          className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors"
+          style={{
+            borderColor: airplaneMode ? 'rgba(251, 191, 36, 0.45)' : 'var(--border-hairline)',
+            color: airplaneMode ? '#FDE68A' : 'var(--text-muted)',
+          }}
+        >
+          <Plane className="h-3 w-3" aria-hidden="true" />
+          {airplaneMode ? pw.airplaneActive : pw.testAirplane}
+        </button>
+        {retentionStats.filesProcessed > 0 && (
           <>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 text-[#FBBF24]">
-              <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-              {t.offlineReady}
+            <span
+              data-testid="footer-savings-counter"
+              className="inline-flex items-center gap-1 font-medium text-[#4ADE80]"
+            >
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              {pw.savedStats(
+                formatBytes(retentionStats.bytesSaved),
+                retentionStats.filesProcessed
+              )}
             </span>
           </>
         )}

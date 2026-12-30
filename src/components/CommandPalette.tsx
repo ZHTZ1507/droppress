@@ -16,17 +16,21 @@ import {
   Mic,
   Palette,
   PenTool,
+  Plane,
   Play,
   Search,
   Shield,
   ShieldCheck,
   Sliders,
   Sparkles,
+  StickyNote,
+  Volume2,
   Wrench,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
+import { getPowerCopy } from '../lib/powerLocales';
 import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
 import { STUDIO_TRANSLATIONS, getLocalizedThemeDisplay } from '../lib/studioI18n';
 import { THEMES, type ThemeId } from '../lib/themes';
@@ -63,6 +67,11 @@ interface CommandPaletteProps {
   onOpenShortcuts: () => void;
   onOpenProModal: () => void;
   onOpenPrivacy?: () => void;
+  onToggleScratchpad?: () => void;
+  onToggleAirplaneMode?: () => void;
+  onToggleSound?: () => void;
+  airplaneMode?: boolean;
+  soundEnabled?: boolean;
 }
 
 export function CommandPalette({
@@ -84,8 +93,14 @@ export function CommandPalette({
   onOpenShortcuts,
   onOpenProModal,
   onOpenPrivacy,
+  onToggleScratchpad,
+  onToggleAirplaneMode,
+  onToggleSound,
+  airplaneMode = false,
+  soundEnabled = false,
 }: CommandPaletteProps) {
   const s = STUDIO_TRANSLATIONS[locale];
+  const pw = getPowerCopy(locale);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -189,6 +204,42 @@ export function CommandPalette({
         badge: 'P',
         action: onOpenProModal,
       },
+      ...(onToggleScratchpad
+        ? [
+            {
+              id: 'act-scratchpad',
+              group: t.cmdGroupActions,
+              label: pw.scratchpadTitle,
+              desc: pw.scratchpadSubtitle,
+              icon: StickyNote,
+              badge: 'Alt+N',
+              action: onToggleScratchpad,
+            } satisfies CommandItem,
+          ]
+        : []),
+      ...(onToggleAirplaneMode
+        ? [
+            {
+              id: 'act-airplane',
+              group: t.cmdGroupActions,
+              label: airplaneMode ? pw.airplaneActive : pw.testAirplane,
+              desc: pw.trustOffline,
+              icon: Plane,
+              action: onToggleAirplaneMode,
+            } satisfies CommandItem,
+          ]
+        : []),
+      ...(onToggleSound
+        ? [
+            {
+              id: 'act-sound',
+              group: t.cmdGroupActions,
+              label: soundEnabled ? pw.soundOff : pw.soundOn,
+              icon: Volume2,
+              action: onToggleSound,
+            } satisfies CommandItem,
+          ]
+        : []),
       ...(onOpenPrivacy
         ? [
             {
@@ -205,6 +256,7 @@ export function CommandPalette({
 
     return [...modes, ...themeItems, ...presetItems, ...quick];
   }, [
+    airplaneMode,
     isPro,
     locale,
     onOpenPicker,
@@ -216,9 +268,14 @@ export function CommandPalette({
     onSelectPreset,
     onSelectTheme,
     onSelectTool,
+    onToggleAirplaneMode,
+    onToggleScratchpad,
+    onToggleSound,
     onToggleStripExif,
     presets,
+    pw,
     s,
+    soundEnabled,
     t,
     themeId,
   ]);

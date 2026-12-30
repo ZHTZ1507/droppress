@@ -14,6 +14,7 @@ import {
 import {
   autoCutoutBorderFlood,
   buildVolumetricInflatedMeshArrays,
+  inpaintTransparentBorderRgb,
 } from './volumetric3d';
 
 export interface Image3DBuildParams {
@@ -219,24 +220,59 @@ export async function buildImage3DObject(
 
     const geo = meshArraysToGeometry(THREE, arrays);
 
-    // Crisp full-color CanvasTexture mapped onto both +Z front & -Z back rounded shells
+    // Crisp full-color CanvasTexture tightly cropped to uvBounds & border-inpainted
+    const ub = arrays.uvBounds ?? {
+      minX: 0,
+      minY: 0,
+      maxX: Math.max(1, gridW - 1),
+      maxY: Math.max(1, gridH - 1),
+      gridW,
+      gridH,
+    };
+    const sx = (ub.minX / ub.gridW) * srcW;
+    const sy = (ub.minY / ub.gridH) * srcH;
+    const sw = Math.max(1, ((ub.maxX - ub.minX + 1) / ub.gridW) * srcW);
+    const sh = Math.max(1, ((ub.maxY - ub.minY + 1) / ub.gridH) * srcH);
+
     const texCanvas = document.createElement('canvas');
-    const texScale = Math.min(1, 768 / Math.max(srcW, srcH));
-    texCanvas.width = Math.max(1, Math.round(srcW * texScale));
-    texCanvas.height = Math.max(1, Math.round(srcH * texScale));
-    const tCtx = texCanvas.getContext('2d');
+    const maxTex = 512;
+    const texScale = Math.min(1, maxTex / Math.max(sw, sh));
+    texCanvas.width = Math.max(2, Math.round(sw * texScale));
+    texCanvas.height = Math.max(2, Math.round(sh * texScale));
+    const tCtx = texCanvas.getContext('2d', { willReadFrequently: true });
     if (tCtx) {
-      tCtx.drawImage(sourceCanvas, 0, 0, texCanvas.width, texCanvas.height);
+      tCtx.imageSmoothingEnabled = true;
+      tCtx.imageSmoothingQuality = 'high';
+      tCtx.clearRect(0, 0, texCanvas.width, texCanvas.height);
+      tCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, texCanvas.width, texCanvas.height);
+      const imgData = tCtx.getImageData(0, 0, texCanvas.width, texCanvas.height);
+      const cutTex =
+        params.autoCutout !== false
+          ? autoCutoutBorderFlood(imgData.data, texCanvas.width, texCanvas.height, 44)
+          : imgData.data;
+      const inpainted = inpaintTransparentBorderRgb(
+        cutTex,
+        texCanvas.width,
+        texCanvas.height,
+        Math.max(40, Math.min(200, params.alphaThreshold)),
+        6
+      );
+      imgData.data.set(inpainted);
+      tCtx.putImageData(imgData, 0, 0);
     }
     const colorTex = new THREE.CanvasTexture(texCanvas);
     colorTex.colorSpace = THREE.SRGBColorSpace;
     colorTex.anisotropy = 4;
+    colorTex.wrapS = THREE.ClampToEdgeWrapping;
+    colorTex.wrapT = THREE.ClampToEdgeWrapping;
     colorTex.needsUpdate = true;
 
     const mat = new THREE.MeshStandardMaterial({
       map: colorTex,
+      color: 0xffffff,
+      vertexColors: false,
       roughness: 0.35,
-      metalness: 0.15,
+      metalness: 0.14,
       wireframe: params.wireframe,
     });
 

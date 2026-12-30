@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
+import type { PDFDocument } from 'pdf-lib';
 import { swapExtension } from './format';
 import type { ProcessedOutput } from './types';
 
@@ -34,17 +34,18 @@ export interface PdfStampOptions {
   width: number;
 }
 
-function parseHexColor(hex: string) {
+function parseHexColor(hex: string, rgbFn: typeof import('pdf-lib').rgb) {
   const clean = hex.replace('#', '').padEnd(6, '0').slice(0, 6);
   const r = (parseInt(clean.slice(0, 2), 16) || 0) / 255;
   const g = (parseInt(clean.slice(2, 4), 16) || 0) / 255;
   const b = (parseInt(clean.slice(4, 6), 16) || 0) / 255;
-  return rgb(r, g, b);
+  return rgbFn(r, g, b);
 }
 
 export async function inspectPdfPages(file: File): Promise<PdfPageItem[]> {
+  const { PDFDocument: PdfDoc } = await import('pdf-lib');
   const bytes = await file.arrayBuffer();
-  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const doc = await PdfDoc.load(bytes, { ignoreEncryption: true });
   return doc.getPages().map((page, idx) => {
     const { width, height } = page.getSize();
     return {
@@ -72,9 +73,10 @@ export async function buildEditedPdf(
   }
 
   const started = performance.now();
+  const { PDFDocument: PdfDoc, StandardFonts, degrees, rgb } = await import('pdf-lib');
   const srcBytes = await file.arrayBuffer();
-  const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
-  const outDoc = await PDFDocument.create();
+  const srcDoc = await PdfDoc.load(srcBytes, { ignoreEncryption: true });
+  const outDoc = await PdfDoc.create();
 
   const indices = pages.map((p) => p.originalIndex);
   const copiedPages = await outDoc.copyPages(srcDoc, indices);
@@ -122,7 +124,7 @@ export async function buildEditedPdf(
           y: Math.max(10, Math.min(height - 16, height - ann.y)),
           size: ann.fontSize,
           font,
-          color: parseHexColor(ann.colorHex),
+          color: parseHexColor(ann.colorHex, rgb),
         });
       }
     }

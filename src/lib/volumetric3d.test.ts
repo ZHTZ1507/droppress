@@ -5,6 +5,7 @@ import {
   buildVolumetricInflatedMeshArrays,
   computeEuclideanDistanceTransform,
   hasMeaningfulTransparency,
+  inpaintTransparentBorderRgb,
 } from './volumetric3d';
 
 test('hasMeaningfulTransparency detects cutouts vs solid photos', () => {
@@ -58,7 +59,7 @@ test('computeEuclideanDistanceTransform peaks at center of circular mask', () =>
   assert.ok(dist[10 * w + 10] > dist[10 * w + 15]);
 });
 
-test('buildVolumetricInflatedMeshArrays produces symmetric +Z/-Z closed 360 mesh with zero outer rectangle', () => {
+test('buildVolumetricInflatedMeshArrays produces symmetric +Z/-Z closed 360 mesh with normalized UVs', () => {
   const w = 32;
   const h = 32;
   const rgba = new Uint8ClampedArray(w * h * 4);
@@ -83,6 +84,8 @@ test('buildVolumetricInflatedMeshArrays produces symmetric +Z/-Z closed 360 mesh
 
   assert.ok(arrays.positions.length > 0);
   assert.ok(arrays.indices.length > 0);
+  assert.ok(arrays.uvBounds, 'Expected tight uvBounds crop metadata');
+
   let minZ = Infinity;
   let maxZ = -Infinity;
   let zeroSeamCount = 0;
@@ -92,9 +95,37 @@ test('buildVolumetricInflatedMeshArrays produces symmetric +Z/-Z closed 360 mesh
     if (z > maxZ) maxZ = z;
     if (z === 0) zeroSeamCount++;
   }
-  // Must inflate symmetrically in BOTH +Z and -Z directions and stitch at Z = 0
   assert.ok(maxZ > 0.35, `Expected positive +Z bulge, got ${maxZ}`);
   assert.ok(minZ < -0.35, `Expected symmetric -Z bulge, got ${minZ}`);
   assert.ok(Math.abs(maxZ + minZ) < 0.05, 'Front & back inflation must be symmetric');
   assert.ok(zeroSeamCount > 20, 'Expected watertight stitched seam vertices at z=0');
+
+  // Tight planar UVs must span [0, 1] across the cropped subject
+  let minU = 1;
+  let maxU = 0;
+  for (let i = 0; i < arrays.uvs.length; i += 2) {
+    minU = Math.min(minU, arrays.uvs[i]);
+    maxU = Math.max(maxU, arrays.uvs[i]);
+  }
+  assert.ok(minU <= 0.05 && maxU >= 0.95, `Expected tight normalized UVs [0..1], got [${minU}..${maxU}]`);
+});
+
+test('inpaintTransparentBorderRgb eliminates transparent black RGB halos near cutout edges', () => {
+  const w = 5;
+  const h = 5;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  // Center opaque pixel is bright cyan, outer pixels are transparent black (0,0,0,0)
+  const c = (2 * w + 2) * 4;
+  rgba[c] = 20;
+  rgba[c + 1] = 210;
+  rgba[c + 2] = 240;
+  rgba[c + 3] = 255;
+
+  const filled = inpaintTransparentBorderRgb(rgba, w, h, 100, 4);
+  // Neighbor transparent pixel should now carry foreground cyan instead of black (0,0,0)
+  const n = (2 * w + 1) * 4;
+  assert.equal(filled[n], 20);
+  assert.equal(filled[n + 1], 210);
+  assert.equal(filled[n + 2], 240);
+  assert.equal(filled[n + 3], 255);
 });

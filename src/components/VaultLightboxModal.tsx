@@ -11,14 +11,17 @@ import {
 import { useEffect, useMemo, useState, type TouchEvent } from 'react';
 import { formatBytes } from '../lib/format';
 import { fmt, type SupportedLocale } from '../lib/i18n';
+import type { ToolModule } from '../lib/smartRouter';
 import { VAULT_LOCALES } from '../lib/vaultLocales';
 import type { VaultRecord } from '../lib/vaultModel';
 import { triggerDownload } from '../lib/zipExporter';
+import { SendToMenu } from './SendToMenu';
 
 interface VaultLightboxModalProps {
   entry: VaultRecord | null;
   counterpart: VaultRecord | null;
   locale: SupportedLocale;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
   onClose: () => void;
 }
 
@@ -26,6 +29,7 @@ export function VaultLightboxModal({
   entry,
   counterpart,
   locale,
+  onSendTo,
   onClose,
 }: VaultLightboxModalProps) {
   const v = VAULT_LOCALES[locale];
@@ -188,6 +192,19 @@ export function VaultLightboxModal({
                 {copied ? <Check className="h-3.5 w-3.5 text-[#4ADE80]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
                 {copied ? v.lightboxCopied : v.lightboxCopyText}
               </button>
+            )}
+
+            {onSendTo && (
+              <SendToMenu
+                file={entry.blob}
+                filename={entry.name}
+                mimeType={entry.mimeType}
+                locale={locale}
+                onSendTo={(targetTool, payloadFile, action) => {
+                  onClose();
+                  onSendTo(targetTool, payloadFile, action);
+                }}
+              />
             )}
 
             <button

@@ -16,12 +16,15 @@ import {
   Pencil,
   Search,
   Share2,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { formatBytes } from '../lib/format';
 import { fmt, type SupportedLocale } from '../lib/i18n';
+import { getPowerCopy } from '../lib/powerLocales';
+import type { ToolModule } from '../lib/smartRouter';
 import { exportVaultAsZip } from '../lib/vaultDb';
 import { VAULT_LOCALES } from '../lib/vaultLocales';
 import {
@@ -32,9 +35,11 @@ import {
   type VaultFilter,
   type VaultRecord,
 } from '../lib/vaultModel';
+import { previewBatchRename } from '../lib/vaultRename';
 import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import { triggerDownload } from '../lib/zipExporter';
 import { DiffViewerModal } from './DiffViewerModal';
+import { SendToMenu } from './SendToMenu';
 import { VaultLightboxModal } from './VaultLightboxModal';
 
 interface VaultDrawerProps {
@@ -43,6 +48,8 @@ interface VaultDrawerProps {
   locale: SupportedLocale;
   onClose: () => void;
   onRename: (id: string, nextName: string) => Promise<void>;
+  onBatchRename?: (updates: { id: string; nextName: string }[]) => Promise<void>;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
   onDelete: (id: string) => Promise<void>;
   onClearAll: () => Promise<void>;
   onNotify: (tone: 'success' | 'info' | 'error', msg: string) => void;
@@ -103,12 +110,15 @@ export function VaultDrawer({
   locale,
   onClose,
   onRename,
+  onBatchRename,
+  onSendTo,
   onDelete,
   onClearAll,
   onNotify,
 }: VaultDrawerProps) {
   const v = VAULT_LOCALES[locale];
   const sp = STUDIO_PRO_LOCALES[locale];
+  const pw = getPowerCopy(locale);
   const [filter, setFilter] = useState<VaultFilter>('all');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -118,6 +128,13 @@ export function VaultDrawer({
   const [previewEntry, setPreviewEntry] = useState<VaultRecord | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [renamePattern, setRenamePattern] = useState('asset-{001}');
+  const [renamePrefix, setRenamePrefix] = useState('');
+  const [renameSuffix, setRenameSuffix] = useState('');
+  const [renameSlugify, setRenameSlugify] = useState(true);
+  const [renameAppendDate, setRenameAppendDate] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
 
   const stats = useMemo(() => computeVaultStats(entries), [entries]);
   const filtered = useMemo(
@@ -125,10 +142,25 @@ export function VaultDrawer({
     [entries, filter, query]
   );
 
+  const renamePreviews = useMemo(
+    () =>
+      batchOpen
+        ? previewBatchRename(filtered, {
+            pattern: renamePattern,
+            prefix: renamePrefix,
+            suffix: renameSuffix,
+            slugify: renameSlugify,
+            appendDate: renameAppendDate,
+          })
+        : [],
+    [batchOpen, filtered, renameAppendDate, renamePattern, renamePrefix, renameSlugify, renameSuffix]
+  );
+
   useEffect(() => {
     if (!isOpen) {
       setConfirmClear(false);
       setEditingId(null);
+      setBatchOpen(false);
     }
   }, [isOpen]);
 
@@ -329,7 +361,21 @@ export function VaultDrawer({
                 />
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+                {onBatchRename && (
+                  <button
+                    type="button"
+                    data-testid="vault-batch-rename-toggle"
+                    disabled={filtered.length === 0}
+                    onClick={() => setBatchOpen((prev) => !prev)}
+                    className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[11.5px] font-medium disabled:opacity-40 ${
+                      batchOpen ? 'dp-accent-soft-row' : 'dp-surface-btn'
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    {pw.batchRenameBtn}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setDiffOpen(true)}
@@ -383,6 +429,132 @@ export function VaultDrawer({
                 )}
               </div>
             </div>
+
+            {batchOpen && onBatchRename && filtered.length > 0 && (
+              <div
+                data-testid="vault-batch-rename-panel"
+                className="space-y-2 rounded-xl border p-3"
+                style={{
+                  borderColor: 'var(--accent-border)',
+                  backgroundColor: 'var(--bg-elevated)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    {pw.batchRenameTitle}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="vault-batch-rename-apply"
+                    disabled={batchBusy || renamePreviews.length === 0}
+                    onClick={async () => {
+                      if (!onBatchRename || renamePreviews.length === 0 || batchBusy) return;
+                      setBatchBusy(true);
+                      try {
+                        await onBatchRename(
+                          renamePreviews.map((pItem) => ({ id: pItem.id, nextName: pItem.nextName }))
+                        );
+                        setBatchOpen(false);
+                        onNotify('success', `Renamed ${renamePreviews.length} files in My Vault.`);
+                      } finally {
+                        setBatchBusy(false);
+                      }
+                    }}
+                    className="dp-accent-btn inline-flex h-7 items-center rounded-lg px-2.5 text-[11px] font-semibold disabled:opacity-45"
+                  >
+                    {pw.applyRename} ({renamePreviews.length})
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <label className="space-y-0.5 text-[10.5px]" style={{ color: 'var(--text-secondary)' }}>
+                    <span>{pw.patternLabel}</span>
+                    <input
+                      type="text"
+                      data-testid="batch-rename-pattern"
+                      value={renamePattern}
+                      onChange={(e) => setRenamePattern(e.target.value)}
+                      placeholder="asset-{001}"
+                      className="font-mono-num h-7 w-full rounded border px-2 text-[11.5px]"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        backgroundColor: 'var(--bg-canvas)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                  </label>
+                  <label className="space-y-0.5 text-[10.5px]" style={{ color: 'var(--text-secondary)' }}>
+                    <span>{pw.prefixLabel}</span>
+                    <input
+                      type="text"
+                      value={renamePrefix}
+                      onChange={(e) => setRenamePrefix(e.target.value)}
+                      placeholder="web-"
+                      className="font-mono-num h-7 w-full rounded border px-2 text-[11.5px]"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        backgroundColor: 'var(--bg-canvas)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                  </label>
+                  <label className="space-y-0.5 text-[10.5px]" style={{ color: 'var(--text-secondary)' }}>
+                    <span>{pw.suffixLabel}</span>
+                    <input
+                      type="text"
+                      value={renameSuffix}
+                      onChange={(e) => setRenameSuffix(e.target.value)}
+                      placeholder="-final"
+                      className="font-mono-num h-7 w-full rounded border px-2 text-[11.5px]"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        backgroundColor: 'var(--bg-canvas)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={renameSlugify}
+                      onChange={(e) => setRenameSlugify(e.target.checked)}
+                    />
+                    <span>{pw.slugifyLabel}</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={renameAppendDate}
+                      onChange={(e) => setRenameAppendDate(e.target.checked)}
+                    />
+                    <span>{pw.appendDateLabel}</span>
+                  </label>
+                </div>
+
+                <div
+                  className="space-y-0.5 rounded-lg border px-2.5 py-1.5 font-mono-num text-[10.5px]"
+                  style={{
+                    borderColor: 'var(--border-hairline)',
+                    backgroundColor: 'var(--bg-canvas)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--text-secondary)' }}>
+                    {pw.previewLabel}
+                  </div>
+                  {renamePreviews.slice(0, 2).map((item) => (
+                    <div key={item.id} className="truncate">
+                      <span>{item.oldName}</span>
+                      <span className="mx-1.5">→</span>
+                      <span className="text-[#4ADE80]">{item.nextName}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Filter Tabs */}
             <div className="flex flex-wrap items-center gap-1">
@@ -519,6 +691,19 @@ export function VaultDrawer({
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1">
+                        {onSendTo && (
+                          <SendToMenu
+                            file={entry.blob}
+                            filename={entry.name}
+                            mimeType={entry.mimeType}
+                            locale={locale}
+                            compact
+                            onSendTo={(targetTool, payloadFile, action) => {
+                              onClose();
+                              onSendTo(targetTool, payloadFile, action);
+                            }}
+                          />
+                        )}
                         <button
                           type="button"
                           onClick={() => setPreviewEntry(entry)}
@@ -581,6 +766,15 @@ export function VaultDrawer({
         entry={previewEntry}
         counterpart={counterpart}
         locale={locale}
+        onSendTo={
+          onSendTo
+            ? (targetTool, payloadFile, action) => {
+                setPreviewEntry(null);
+                onClose();
+                onSendTo(targetTool, payloadFile, action);
+              }
+            : undefined
+        }
         onClose={() => setPreviewEntry(null)}
       />
 

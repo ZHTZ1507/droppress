@@ -4,6 +4,7 @@ import {
   Download,
   Eraser,
   Eye,
+  ImagePlus,
   Loader2,
   Palette,
   RotateCcw,
@@ -29,15 +30,20 @@ import {
 } from '../lib/bgRemoval';
 import { swapExtension } from '../lib/format';
 import type { SupportedLocale } from '../lib/i18n';
+import type { ToolModule } from '../lib/smartRouter';
 import { STUDIO_PRO_LOCALES } from '../lib/studioProLocales';
 import type { ProcessedOutput } from '../lib/types';
 import { triggerDownload } from '../lib/zipExporter';
+import { ConfettiBurst } from './ConfettiBurst';
+import { SendToMenu } from './SendToMenu';
 
 interface BgRemovalStudioModalProps {
   file: File | null;
   locale: SupportedLocale;
   onClose: () => void;
   onApplyOutput: (output: ProcessedOutput) => void;
+  onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
+  onRecordSavings?: (originalBytes: number, outputBytes: number, alwaysCelebrate?: boolean) => void;
   onNotify: (tone: 'success' | 'info' | 'error', message: string) => void;
 }
 
@@ -59,11 +65,13 @@ export function BgRemovalStudioModal({
   locale,
   onClose,
   onApplyOutput,
+  onSendTo,
+  onRecordSavings,
   onNotify,
 }: BgRemovalStudioModalProps) {
   const sp = STUDIO_PRO_LOCALES[locale];
 
-  const [model, setModel] = useState<AiMattingModel>('isnet_fp16');
+  const [model, setModel] = useState<AiMattingModel>('briaai/RMBG-1.4');
   const [cached, setCached] = useState<boolean>(false);
   const [device, setDevice] = useState<AiComputeDevice>('cpu');
   const [busy, setBusy] = useState(false);
@@ -72,9 +80,9 @@ export function BgRemovalStudioModal({
   const [alphaVersion, setAlphaVersion] = useState(0);
 
   // Edge refinement sliders
-  const [featherPx, setFeatherPx] = useState(1);
+  const [featherPx, setFeatherPx] = useState(0.75);
   const [chokePx, setChokePx] = useState(0);
-  const [decontaminate, setDecontaminate] = useState(0.5);
+  const [decontaminate, setDecontaminate] = useState(0.55);
 
   // Brush controls
   const [brushTool, setBrushTool] = useState<BrushTool>('view');
@@ -88,11 +96,25 @@ export function BgRemovalStudioModal({
   const [solidHex, setSolidHex] = useState('#FFFFFF');
   const [gradientId, setGradientId] = useState('slate-cyan');
   const [bokehBlurPx, setBokehBlurPx] = useState(18);
+  const [customBgBitmap, setCustomBgBitmap] = useState<ImageBitmap | null>(null);
+  const [customBgName, setCustomBgName] = useState<string | null>(null);
   const [dropShadow, setDropShadow] = useState(false);
   const [shadowIntensity, setShadowIntensity] = useState(0.45);
+  const [contactShadow, setContactShadow] = useState(false);
+  const [contactShadowIntensity, setContactShadowIntensity] = useState(0.62);
+  const [rimGlow, setRimGlow] = useState(false);
+  const [rimGlowColor, setRimGlowColor] = useState('#22D3EE');
+  const [rimGlowIntensity, setRimGlowIntensity] = useState(0.7);
   const [chromaTolerance, setChromaTolerance] = useState(44);
+  const [burstKey, setBurstKey] = useState(0);
+  const [lastExportBlob, setLastExportBlob] = useState<{
+    blob: Blob;
+    filename: string;
+    mimeType: string;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bgUploadInputRef = useRef<HTMLInputElement | null>(null);
   const workingAlphaRef = useRef<Uint8ClampedArray | null>(null);
   const undoStackRef = useRef<Uint8ClampedArray[]>([]);
   const paintingRef = useRef(false);
@@ -117,6 +139,12 @@ export function BgRemovalStudioModal({
   }, [file]);
 
   useEffect(() => {
+    return () => {
+      customBgBitmap?.close();
+    };
+  }, [customBgBitmap]);
+
+  useEffect(() => {
     if (!file) return;
     void checkAiModelCached(model).then(setCached);
   }, [file, model]);
@@ -126,8 +154,14 @@ export function BgRemovalStudioModal({
     solidHex,
     gradientCss: STUDIO_GRADIENTS.find((g) => g.id === gradientId)?.css,
     bokehBlurPx,
+    customImage: customBgBitmap,
     dropShadow,
     shadowIntensity,
+    contactShadow,
+    contactShadowIntensity,
+    rimGlow,
+    rimGlowColor,
+    rimGlowIntensity,
   };
 
   // Re-composite live preview whenever mask, refinement sliders, or backdrop change
@@ -145,7 +179,7 @@ export function BgRemovalStudioModal({
     });
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, alphaVersion, chokePx, featherPx, decontaminate, bgType, solidHex, gradientId, bokehBlurPx, dropShadow, shadowIntensity]);
+  }, [session, alphaVersion, chokePx, featherPx, decontaminate, bgType, solidHex, gradientId, bokehBlurPx, customBgBitmap, dropShadow, shadowIntensity, contactShadow, contactShadowIntensity, rimGlow, rimGlowColor, rimGlowIntensity]);
 
   const handleUndo = useCallback(() => {
     const prev = undoStackRef.current.pop();
@@ -190,6 +224,8 @@ export function BgRemovalStudioModal({
       setSession(next);
       setCached(true);
       setAlphaVersion((v) => v + 1);
+      setBurstKey((k) => k + 1);
+      setLastExportBlob(null);
       onNotify('success', `${next.width}×${next.height} · ${next.model} (${next.device === 'gpu' ? 'WebGPU' : 'WASM SIMD'})`);
     } catch (err) {
       onNotify(
@@ -201,6 +237,20 @@ export function BgRemovalStudioModal({
     } finally {
       setBusy(false);
       setProgress(null);
+    }
+  };
+
+  const handleLoadBackdropImage = async (bgFile: File) => {
+    try {
+      const bitmap = await createImageBitmap(bgFile);
+      setCustomBgBitmap((prev) => {
+        prev?.close();
+        return bitmap;
+      });
+      setCustomBgName(bgFile.name);
+      setBgType('custom-image');
+    } catch {
+      onNotify('error', 'Could not decode backdrop image.');
     }
   };
 
@@ -306,6 +356,9 @@ export function BgRemovalStudioModal({
         note: `${session.width}×${session.height} · ${bgType} backdrop${dropShadow ? ' + shadow' : ''} · refined locally.`,
         durationMs: session.durationMs,
       };
+      setLastExportBlob({ blob, filename, mimeType: mime });
+      setBurstKey((k) => k + 1);
+      onRecordSavings?.(file.size, blob.size, true);
       if (applyToQueue) {
         onApplyOutput(output);
         onClose();
@@ -335,9 +388,10 @@ export function BgRemovalStudioModal({
       >
         {/* Top Studio Bar */}
         <div
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
+          className="relative flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
           style={{ borderColor: 'var(--border-hairline)' }}
         >
+          <ConfettiBurst triggerKey={burstKey || null} />
           <div className="flex min-w-0 items-center gap-2.5">
             <Sparkles className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
             <h2 id="cutout-studio-title" className="truncate font-display text-[14.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
@@ -369,9 +423,8 @@ export function BgRemovalStudioModal({
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="isnet_fp16">isnet_fp16 (Balanced)</option>
-              <option value="isnet">isnet (Ultra Hair)</option>
-              <option value="isnet_quint8">isnet_quint8 (Fast)</option>
+              <option value="briaai/RMBG-1.4">RMBG-1.4 (Studio Hair &amp; Fur)</option>
+              <option value="Xenova/modnet">MODNet (Fast Portrait)</option>
             </select>
             <button
               type="button"
@@ -533,13 +586,13 @@ export function BgRemovalStudioModal({
               <label className="block space-y-1 text-[11.5px]">
                 <div className="flex justify-between">
                   <span>{sp.studioFeather}</span>
-                  <span className="font-mono-num">{featherPx.toFixed(1)} px</span>
+                  <span className="font-mono-num">{featherPx.toFixed(2)} px</span>
                 </div>
                 <input
                   type="range"
                   min={0}
-                  max={12}
-                  step={0.5}
+                  max={5}
+                  step={0.25}
                   value={featherPx}
                   onChange={(e) => setFeatherPx(Number(e.target.value))}
                   className="dp-slider"
@@ -553,8 +606,8 @@ export function BgRemovalStudioModal({
                 </div>
                 <input
                   type="range"
-                  min={-5}
-                  max={5}
+                  min={-4}
+                  max={4}
                   step={1}
                   value={chokePx}
                   onChange={(e) => setChokePx(Number(e.target.value))}
@@ -676,6 +729,17 @@ export function BgRemovalStudioModal({
 
             {/* Instant Background Studio */}
             <div className={`space-y-2.5 rounded-xl border p-3 ${!session ? 'opacity-45 pointer-events-none' : ''}`} style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--bg-elevated)' }}>
+              <input
+                ref={bgUploadInputRef}
+                type="file"
+                accept="image/*,.png,.jpg,.jpeg,.webp"
+                className="sr-only"
+                onChange={(e) => {
+                  const bgFile = e.target.files?.[0];
+                  if (bgFile) void handleLoadBackdropImage(bgFile);
+                  e.target.value = '';
+                }}
+              />
               <div className="flex items-center gap-1.5 text-[12px] font-semibold">
                 <Palette className="h-3.5 w-3.5" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
                 {sp.studioBackdropTitle}
@@ -685,16 +749,16 @@ export function BgRemovalStudioModal({
                 {(
                   [
                     ['transparent', sp.studioBgTransparent],
+                    ['bokeh', sp.studioBgBokeh],
                     ['solid', sp.studioBgSolid],
                     ['gradient', sp.studioBgGradient],
-                    ['bokeh', sp.studioBgBokeh],
                   ] as const
                 ).map(([id, label]) => (
                   <button
                     key={id}
                     type="button"
                     onClick={() => setBgType(id)}
-                    className={`h-7 rounded-md border text-[11px] font-medium transition-colors ${
+                    className={`h-8 rounded-md border text-[11px] font-medium transition-colors ${
                       bgType === id ? 'dp-accent-soft-row' : 'dp-surface-btn'
                     }`}
                   >
@@ -702,6 +766,29 @@ export function BgRemovalStudioModal({
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (bgType === 'custom-image' && customBgBitmap) {
+                    bgUploadInputRef.current?.click();
+                  } else if (customBgBitmap) {
+                    setBgType('custom-image');
+                  } else {
+                    bgUploadInputRef.current?.click();
+                  }
+                }}
+                className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-colors ${
+                  bgType === 'custom-image' ? 'dp-accent-soft-row' : 'dp-surface-btn'
+                }`}
+              >
+                <ImagePlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {customBgName
+                    ? `${sp.studioBgUploadChange}: ${customBgName}`
+                    : sp.studioBgUpload}
+                </span>
+              </button>
 
               {bgType === 'solid' && (
                 <div className="flex items-center gap-1.5 pt-1">
@@ -768,27 +855,85 @@ export function BgRemovalStudioModal({
                 </label>
               )}
 
-              <div className="flex items-center justify-between pt-1 text-[11.5px]">
-                <span>{sp.studioBgShadow}</span>
-                <input
-                  type="checkbox"
-                  checked={dropShadow}
-                  onChange={(e) => setDropShadow(e.target.checked)}
-                  className="accent-cyan-400"
-                />
+              {/* VFX Studio Shadows & Rim Glow */}
+              <div className="space-y-2 border-t pt-2" style={{ borderColor: 'var(--border-hairline)' }}>
+                <label className="flex cursor-pointer items-center justify-between text-[11.5px]">
+                  <span>{sp.studioContactShadow}</span>
+                  <input
+                    type="checkbox"
+                    checked={contactShadow}
+                    onChange={(e) => setContactShadow(e.target.checked)}
+                    className="accent-cyan-400"
+                  />
+                </label>
+                {contactShadow && (
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={0.95}
+                    step={0.05}
+                    value={contactShadowIntensity}
+                    onChange={(e) => setContactShadowIntensity(Number(e.target.value))}
+                    aria-label="Contact shadow intensity"
+                    className="dp-slider"
+                  />
+                )}
+
+                <div className="flex items-center justify-between text-[11.5px]">
+                  <label className="flex flex-1 cursor-pointer items-center justify-between pr-2">
+                    <span>{sp.studioRimGlow}</span>
+                    <input
+                      type="checkbox"
+                      checked={rimGlow}
+                      onChange={(e) => setRimGlow(e.target.checked)}
+                      className="accent-cyan-400"
+                    />
+                  </label>
+                  {rimGlow && (
+                    <input
+                      type="color"
+                      value={rimGlowColor}
+                      onChange={(e) => setRimGlowColor(e.target.value)}
+                      aria-label="Rim glow color"
+                      className="h-5 w-7 cursor-pointer rounded border border-white/20 bg-transparent"
+                    />
+                  )}
+                </div>
+                {rimGlow && (
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={1}
+                    step={0.05}
+                    value={rimGlowIntensity}
+                    onChange={(e) => setRimGlowIntensity(Number(e.target.value))}
+                    aria-label="Rim glow intensity"
+                    className="dp-slider"
+                  />
+                )}
+
+                <label className="flex cursor-pointer items-center justify-between text-[11.5px]">
+                  <span>{sp.studioBgShadow}</span>
+                  <input
+                    type="checkbox"
+                    checked={dropShadow}
+                    onChange={(e) => setDropShadow(e.target.checked)}
+                    className="accent-cyan-400"
+                  />
+                </label>
+                {dropShadow && (
+                  <input
+                    type="range"
+                    min={0.15}
+                    max={0.9}
+                    step={0.05}
+                    value={shadowIntensity}
+                    onChange={(e) => setShadowIntensity(Number(e.target.value))}
+                    aria-label="Shadow intensity"
+                    className="dp-slider"
+                  />
+                )}
               </div>
-              {dropShadow && (
-                <input
-                  type="range"
-                  min={0.15}
-                  max={0.9}
-                  step={0.05}
-                  value={shadowIntensity}
-                  onChange={(e) => setShadowIntensity(Number(e.target.value))}
-                  aria-label="Shadow intensity"
-                  className="dp-slider"
-                />
-              )}
             </div>
 
             {/* Export Footer */}
@@ -820,6 +965,20 @@ export function BgRemovalStudioModal({
                   {sp.studioExportWebp}
                 </button>
               </div>
+              {onSendTo && lastExportBlob && (
+                <div className="flex justify-end pt-1">
+                  <SendToMenu
+                    file={lastExportBlob.blob}
+                    filename={lastExportBlob.filename}
+                    mimeType={lastExportBlob.mimeType}
+                    locale={locale}
+                    onSendTo={(targetTool, payloadFile, action) => {
+                      onClose();
+                      onSendTo(targetTool, payloadFile, action);
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </aside>
         </div>
