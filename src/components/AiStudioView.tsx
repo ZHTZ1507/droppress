@@ -29,6 +29,9 @@ import {
   type TranscriptSegment,
 } from '../lib/aiHubHelpers';
 import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
+import { copyTextSafely } from '../lib/appLinks';
+import { getAudioContextCtor, supportsMediaRecorder } from '../lib/browserCompat';
 import type { SupportedLocale } from '../lib/i18nTypes';
 import {
   streamLocalChatReply,
@@ -303,27 +306,33 @@ export function AiStudioView({
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
-      const source = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 64;
-      source.connect(analyser);
-      const freq = new Uint8Array(analyser.frequencyBinCount);
+      if (!supportsMediaRecorder()) {
+        stream.getTracks().forEach((t) => t.stop());
+        onNotify('error', c.sttMicDenied);
+        return;
+      }
 
-      const updateBars = () => {
-        analyser.getByteFrequencyData(freq);
-        const bars = Array.from({ length: 14 }, (_, i) => {
-          const val = freq[Math.min(freq.length - 1, i)] ?? 0;
-          return Math.max(0.12, Math.min(1, val / 190));
-        });
-        setMicLevels(bars);
+      const AudioCtx = getAudioContextCtor();
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        audioCtxRef.current = ctx;
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+        const freq = new Uint8Array(analyser.frequencyBinCount);
+
+        const updateBars = () => {
+          analyser.getByteFrequencyData(freq);
+          const bars = Array.from({ length: 14 }, (_, i) => {
+            const val = freq[Math.min(freq.length - 1, i)] ?? 0;
+            return Math.max(0.12, Math.min(1, val / 190));
+          });
+          setMicLevels(bars);
+          rafLevelRef.current = requestAnimationFrame(updateBars);
+        };
         rafLevelRef.current = requestAnimationFrame(updateBars);
-      };
-      rafLevelRef.current = requestAnimationFrame(updateBars);
+      }
 
       const chunks: BlobPart[] = [];
       const recorder = new MediaRecorder(stream);
@@ -350,11 +359,11 @@ export function AiStudioView({
 
   const handleCopyTranscript = async () => {
     if (!displayedTranscript.trim()) return;
-    try {
-      await navigator.clipboard.writeText(displayedTranscript);
+    const ok = await copyTextSafely(displayedTranscript);
+    if (ok) {
       setSttCopied(true);
       window.setTimeout(() => setSttCopied(false), 1800);
-    } catch {
+    } else {
       onNotify('error', 'Clipboard unavailable.');
     }
   };
@@ -408,14 +417,17 @@ export function AiStudioView({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleUnloadAll()}
-            className="dp-surface-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-[11.5px] font-medium"
-          >
-            <Trash2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-            {c.unloadModel}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyToolLinkButton tool="ai-hub" compact onNotify={onNotify} />
+            <button
+              type="button"
+              onClick={() => void handleUnloadAll()}
+              className="dp-surface-btn inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-3 text-[11.5px] font-medium"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              {c.unloadModel}
+            </button>
+          </div>
         </div>
 
         {/* 3 Sub-Tabs */}

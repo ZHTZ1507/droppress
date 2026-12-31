@@ -68,7 +68,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       <div
         role="alert"
         className={`flex w-full items-center justify-center p-6 ${
-          isTool ? 'min-h-[360px] flex-1' : 'min-h-dvh w-screen'
+          isTool ? 'min-h-[360px] flex-1' : 'min-h-screen dp-min-h-viewport w-screen'
         }`}
         style={{
           backgroundColor: isTool ? 'transparent' : 'var(--bg-canvas, #090D16)',

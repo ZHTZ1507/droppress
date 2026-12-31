@@ -21,6 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { copyTextSafely } from '../lib/appLinks';
+import { supportsClipboardWrite } from '../lib/browserCompat';
 import { formatBytes } from '../lib/format';
 import { fmt, type SupportedLocale } from '../lib/i18n';
 import { getPowerCopy } from '../lib/powerLocales';
@@ -235,11 +237,11 @@ export function VaultDrawer({
       }
       if (entry.kind === 'text' || entry.kind === 'code') {
         const text = await entry.blob.text();
-        await navigator.clipboard.writeText(text);
-      } else if (entry.kind === 'image' && typeof ClipboardItem !== 'undefined') {
+        await copyTextSafely(text);
+      } else if (entry.kind === 'image' && supportsClipboardWrite()) {
         await navigator.clipboard.write([new ClipboardItem({ [entry.mimeType]: entry.blob })]);
       } else {
-        await navigator.clipboard.writeText(`${entry.name} (${formatBytes(entry.size)})`);
+        await copyTextSafely(`${entry.name} (${formatBytes(entry.size)})`);
       }
       onNotify('success', fmt(sp.vaultCopiedToast, { name: entry.name }));
     } catch {
@@ -252,7 +254,7 @@ export function VaultDrawer({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-xs"
+        className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm"
         role="dialog"
         aria-modal="true"
         aria-labelledby="vault-drawer-title"
@@ -260,7 +262,7 @@ export function VaultDrawer({
       >
         <section
           onClick={(e) => e.stopPropagation()}
-          className={`dp-popover dp-drawer-enter flex h-dvh flex-col border-l shadow-2xl transition-[width] duration-200 ${
+          className={`dp-popover dp-drawer-enter dp-h-viewport flex h-screen flex-col border-l shadow-2xl transition-[width] duration-200 ${
             expanded ? 'w-screen' : 'w-full max-w-[540px]'
           }`}
           style={{ borderColor: 'var(--border-hairline)' }}

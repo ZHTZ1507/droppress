@@ -7,6 +7,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
 import { fmt, type SupportedLocale } from '../lib/i18n';
 import {
   analyzeNumericDataset,
@@ -232,7 +233,9 @@ export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
             </h1>
             <p className="mt-1 text-[13px] text-[#98A2B3]">{u.mathSimpleHint}</p>
           </div>
-          <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyToolLinkButton tool="math" compact />
+            <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
             <button
               type="button"
               onClick={() => setTab('solver')}
@@ -251,6 +254,7 @@ export function MathDataView({ locale = 'en', onNotify }: MathDataViewProps) {
             >
               <Coins className="h-3.5 w-3.5" /> {s.mathTabCurrency}
             </button>
+            </div>
           </div>
         </div>
 

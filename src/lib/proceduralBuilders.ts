@@ -689,6 +689,130 @@ export function buildProceduralObject(
       break;
     }
 
+    case 'drone': {
+      // Stealth quadcopter core chassis
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 1.15), matPrimary);
+      body.position.y = 0.68;
+      group.add(body);
+      const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 18), matSecondary);
+      canopy.scale.set(1.05, 0.42, 1.25);
+      canopy.position.set(0, 0.82, 0.04);
+      group.add(canopy);
+      // Forward gimbal sensor eye
+      const gimbal = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.2, 20), matDark);
+      gimbal.rotation.x = Math.PI / 2;
+      gimbal.position.set(0, 0.56, 0.58);
+      group.add(gimbal);
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 16), matAccent);
+      lens.position.set(0, 0.56, 0.67);
+      group.add(lens);
+      // 4 angled arms + rotor shrouds + blades + nav LEDs
+      const armAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+      for (const a of armAngles) {
+        const dx = Math.cos(a);
+        const dz = Math.sin(a);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 1.02), matSecondary);
+        arm.position.set(dx * 0.72, 0.7, dz * 0.72);
+        arm.rotation.y = -a + Math.PI / 2;
+        group.add(arm);
+        const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.036, 12, 32), matPrimary);
+        shroud.rotation.x = Math.PI / 2;
+        shroud.position.set(dx * 1.12, 0.76, dz * 1.12);
+        group.add(shroud);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.14, 16), matDark);
+        hub.position.set(dx * 1.12, 0.76, dz * 1.12);
+        group.add(hub);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 0.06), matDark);
+        blade.position.set(dx * 1.12, 0.82, dz * 1.12);
+        blade.rotation.y = a * 1.7;
+        group.add(blade);
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 12), matAccent);
+        led.position.set(dx * 1.12, 0.66, dz * 1.12);
+        group.add(led);
+      }
+      // Low-profile twin landing skids
+      for (const sx of [-0.46, 0.46]) {
+        const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.96, 10), matDark);
+        skid.rotation.x = Math.PI / 2;
+        skid.position.set(sx, 0.24, 0);
+        group.add(skid);
+        for (const sz of [-0.28, 0.28]) {
+          const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.44, 10), matSecondary);
+          strut.position.set(sx, 0.45, sz);
+          group.add(strut);
+        }
+      }
+      break;
+    }
+
+    case 'helmet': {
+      // Sculpted futuristic visor helmet shell
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.84, 40, 32), matPrimary);
+      dome.scale.set(0.94, 1.04, 1.06);
+      dome.position.set(0, 1.06, 0);
+      group.add(dome);
+      // Curved aerodynamic crest fin hugging the dome contour
+      const crest = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.065, 14, 40, Math.PI * 0.72), matSecondary);
+      crest.rotation.y = Math.PI / 2;
+      crest.rotation.z = Math.PI * 0.14;
+      crest.scale.set(1.06, 1.02, 0.9);
+      crest.position.set(0, 1.08, -0.02);
+      group.add(crest);
+      // Dark outer visor frame
+      const visorFrame = new THREE.Mesh(
+        new THREE.SphereGeometry(0.845, 36, 20, Math.PI * 0.14, Math.PI * 0.72, Math.PI * 0.34, Math.PI * 0.27),
+        matDark
+      );
+      visorFrame.scale.set(0.96, 1.03, 1.09);
+      visorFrame.position.set(0, 1.05, 0.02);
+      group.add(visorFrame);
+      // Sleek recessed glowing curved visor shield
+      const visor = new THREE.Mesh(
+        new THREE.SphereGeometry(0.855, 36, 20, Math.PI * 0.17, Math.PI * 0.66, Math.PI * 0.37, Math.PI * 0.21),
+        matAccent
+      );
+      visor.scale.set(0.955, 1.02, 1.09);
+      visor.position.set(0, 1.05, 0.03);
+      group.add(visor);
+      // Beveled armored chin guard
+      const chinShape = new THREE.Shape();
+      chinShape.moveTo(-0.48, 0.22);
+      chinShape.lineTo(0.48, 0.22);
+      chinShape.lineTo(0.56, 0.0);
+      chinShape.lineTo(0.28, -0.18);
+      chinShape.lineTo(-0.28, -0.18);
+      chinShape.lineTo(-0.56, 0.0);
+      chinShape.closePath();
+      const chinGeo = new THREE.ExtrudeGeometry(chinShape, {
+        depth: 0.42,
+        bevelEnabled: true,
+        bevelSize: 0.05,
+        bevelThickness: 0.05,
+        bevelSegments: 3,
+      });
+      chinGeo.translate(0, 0, -0.21);
+      const chin = new THREE.Mesh(chinGeo, matSecondary);
+      chin.position.set(0, 0.48, 0.42);
+      chin.rotation.x = 0.22;
+      group.add(chin);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.11, 16, 36), matDark);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, 0.22, -0.06);
+      group.add(collar);
+      // Side comm pods
+      for (const sx of [-0.79, 0.79]) {
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.15, 24), matDark);
+        pod.rotation.z = Math.PI / 2;
+        pod.position.set(sx, 0.98, -0.04);
+        group.add(pod);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.024, 12, 28), matAccent);
+        ring.rotation.y = Math.PI / 2;
+        ring.position.set(sx + Math.sign(sx) * 0.075, 0.98, -0.04);
+        group.add(ring);
+      }
+      break;
+    }
+
     case 'sculpture':
     default: {
       // Architectural prism monument in the user's requested color palette

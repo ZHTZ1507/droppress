@@ -14,6 +14,7 @@ import {
   Type,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
 import {
   extractDominantColorsFromCanvas,
   pickColorWithEyeDropper,
@@ -459,7 +460,9 @@ export function DesignStudioView({
               {u.photoSimpleHint}
             </p>
           </div>
-          <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyToolLinkButton tool="design" compact onNotify={onNotify} />
+            <div className="flex items-center gap-1 rounded-lg bg-[#12151A] p-1">
             <button
               type="button"
               onClick={() => setTab('graphic')}
@@ -478,6 +481,7 @@ export function DesignStudioView({
             >
               {s.designTabWireframe}
             </button>
+            </div>
           </div>
         </div>
 

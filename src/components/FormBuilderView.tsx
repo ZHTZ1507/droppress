@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
 import { fmt, type SupportedLocale } from '../lib/i18n';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
 import { UX_LOCALES } from '../lib/uxLocales';
@@ -215,7 +216,9 @@ export function FormBuilderView({ locale = 'en', onNotify }: FormBuilderViewProp
             </h1>
             <p className="mt-1 text-[13px] text-[#98A2B3]">{u.formSimpleHint}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyToolLinkButton tool="forms" compact onNotify={onNotify} />
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
             <button
               type="button"
               onClick={() => setTab('build')}
@@ -243,6 +246,7 @@ export function FormBuilderView({ locale = 'en', onNotify }: FormBuilderViewProp
             >
               <Table2 className="h-3.5 w-3.5" /> {fmt(s.formTabResponses, { n: responses.length })}
             </button>
+            </div>
           </div>
         </div>
 

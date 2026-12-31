@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { SupportedLocale, Translations } from '../lib/i18nTypes';
 import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
 import { getPowerCopy } from '../lib/powerLocales';
 import type { ToolModule } from '../lib/smartRouter';
 import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
@@ -67,16 +68,19 @@ export function AllToolsView({
   return (
     <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 pb-20 sm:px-8 lg:pb-8">
       <div className="mx-auto w-full max-w-5xl space-y-6">
-        <div className="border-b pb-4" style={{ borderColor: 'var(--border-hairline)' }}>
-          <h1
-            className="font-display text-[22px] font-semibold tracking-tight sm:text-[26px]"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            {u.allToolsTitle}
-          </h1>
-          <p className="mt-1 text-[13.5px]" style={{ color: 'var(--text-secondary)' }}>
-            {u.allToolsSub}
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b pb-4" style={{ borderColor: 'var(--border-hairline)' }}>
+          <div>
+            <h1
+              className="font-display text-[22px] font-semibold tracking-tight sm:text-[26px]"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {u.allToolsTitle}
+            </h1>
+            <p className="mt-1 text-[13.5px]" style={{ color: 'var(--text-secondary)' }}>
+              {u.allToolsSub}
+            </p>
+          </div>
+          <CopyToolLinkButton tool="all-tools" compact />
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -2,6 +2,7 @@ import { Check, CheckCircle2, RotateCcw, Sparkles } from 'lucide-react';
 import type { SupportedLocale } from '../lib/i18nTypes';
 import { UX_LOCALES } from '../lib/uxLocales';
 import { ConfettiBurst } from './ConfettiBurst';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
 
 interface ToolStepHeaderProps {
   title: string;
@@ -50,6 +51,7 @@ export function ToolStepHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <CopyToolLinkButton />
           {onTrySample && (
             <button
               type="button"

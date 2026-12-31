@@ -22,6 +22,7 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
 import {
   useCallback,
   useEffect,
@@ -42,7 +43,10 @@ import {
   QUICK_OBJECT_PROMPTS,
 } from '../lib/proceduralAssembler';
 import { buildProceduralObject } from '../lib/proceduralBuilders';
-import { tryFreeCloudImageTo3D } from '../lib/aiCloud3dBridge';
+import {
+  tryFreeCloudImageTo3D,
+  tryFreeCloudTextToImage,
+} from '../lib/aiCloud3dBridge';
 import { buildOpentypeVectorText3D, loadDefaultTtfFontBuffer } from '../lib/vectorText3d';
 import {
   DEFAULT_MATERIAL,
@@ -407,11 +411,16 @@ export function Studio3DView({
   const isDraggingGizmoRef = useRef(false);
   const gizmoModeRef = useRef<'off' | 'translate' | 'rotate' | 'scale'>('off');
   const recordingRef = useRef(false);
+  const loadModelFileRef = useRef<((file: File) => Promise<void>) | null>(null);
 
   const [ready, setReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [aiProgress, setAiProgress] = useState<{ pct: number; label: string } | null>(null);
+  const [cloudFallbackBanner, setCloudFallbackBanner] = useState<{
+    kind: 'image' | 'text';
+    message: string;
+  } | null>(null);
   const [recordingWebm, setRecordingWebm] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [activeTab, setActiveTab] = useState<'scene' | 'image3d' | 'text3d' | 'export'>('scene');
@@ -777,17 +786,27 @@ export function Studio3DView({
           transformControls.dispose();
         });
 
-        resizeObserver = new ResizeObserver((entries) => {
-          const entry = entries[0];
-          if (!entry || disposed) return;
-          const w = Math.max(Math.round(entry.contentRect.width), 100);
-          const h = Math.max(Math.round(entry.contentRect.height), 100);
+        const applyResize = (width: number, height: number) => {
+          if (disposed) return;
+          const w = Math.max(Math.round(width), 100);
+          const h = Math.max(Math.round(height), 100);
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
           requestRender();
-        });
-        resizeObserver.observe(container);
+        };
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver((entries) => {
+            const entry = entries[0];
+            if (!entry) return;
+            applyResize(entry.contentRect.width, entry.contentRect.height);
+          });
+          resizeObserver.observe(container);
+        } else {
+          const onWinResize = () => applyResize(container.clientWidth, container.clientHeight);
+          window.addEventListener('resize', onWinResize);
+          cleanupFns.push(() => window.removeEventListener('resize', onWinResize));
+        }
 
         applyLightingPreset('obsidian-rim');
         const initialSculpture = createSamplePrismSculpture(THREE, isSoftwareGl);
@@ -1345,33 +1364,108 @@ export function Studio3DView({
     }
   }, [buildFromSourceCanvas, onNotify, sx.toastAiCutoutDone, sx.toastAiCutoutFallback]);
 
-  const handleGenerateFromCurrentImage = useCallback(async () => {
+  const isolateCanvasForCloud3D = useCallback(
+    async (srcCanvas: HTMLCanvasElement, sourceFile: File | null, sourceName: string): Promise<Blob | null> => {
+      let subjectCanvas = srcCanvas;
+      try {
+        const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+        if (ctx) {
+          const rgba = ctx.getImageData(0, 0, srcCanvas.width, srcCanvas.height).data;
+          if (!hasSignificantTransparency(rgba, 128)) {
+            setAiProgress({ pct: 12, label: '1/3 Isolating Subject (RMBG-1.4)…' });
+            let inputFile = sourceFile;
+            if (!inputFile) {
+              const rawBlob = await new Promise<Blob | null>((res) => srcCanvas.toBlob(res, 'image/png'));
+              if (rawBlob) {
+                inputFile = new File([rawBlob], sourceName, { type: 'image/png' });
+              }
+            }
+            if (inputFile) {
+              const { removeBackgroundWithAI } = await import('../lib/bgRemoval');
+              const cutRes = await removeBackgroundWithAI(
+                inputFile,
+                (pct) => setAiProgress({ pct: Math.min(34, 12 + Math.round(pct * 0.22)), label: '1/3 Isolating Subject (RMBG-1.4)…' }),
+                'briaai/RMBG-1.4'
+              );
+              const bmp = await createImageBitmap(cutRes.blob);
+              const isoCanvas = document.createElement('canvas');
+              isoCanvas.width = bmp.width;
+              isoCanvas.height = bmp.height;
+              const isoCtx = isoCanvas.getContext('2d');
+              if (isoCtx) {
+                isoCtx.drawImage(bmp, 0, 0);
+                subjectCanvas = isoCanvas;
+              }
+              bmp.close();
+              URL.revokeObjectURL(cutRes.url);
+            }
+          }
+        }
+      } catch {
+        // Proceed with original canvas if local cutout cannot run in this environment
+      }
+
+      // Composite isolated subject centered onto neutral white studio backdrop for TripoSR/TRELLIS/Hunyuan3D-2
+      const out = document.createElement('canvas');
+      out.width = 512;
+      out.height = 512;
+      const oCtx = out.getContext('2d');
+      if (!oCtx) return null;
+      oCtx.fillStyle = '#FFFFFF';
+      oCtx.fillRect(0, 0, 512, 512);
+      const scale = Math.min(440 / Math.max(1, subjectCanvas.width), 440 / Math.max(1, subjectCanvas.height));
+      const dw = subjectCanvas.width * scale;
+      const dh = subjectCanvas.height * scale;
+      oCtx.drawImage(subjectCanvas, (512 - dw) / 2, (512 - dh) / 2, dw, dh);
+      return new Promise<Blob | null>((res) => out.toBlob(res, 'image/png'));
+    },
+    []
+  );
+
+  const handleGenerateFromCurrentImage = useCallback(async (forceCloud = false) => {
     const canvas = sourceImageCanvasRef.current;
     if (!canvas) {
       imageInputRef.current?.click();
       return;
     }
-    if (aiCloudBoost) {
+    setCloudFallbackBanner(null);
+    if (aiCloudBoost || forceCloud) {
       setBusy(true);
-      onNotify('info', sx.toastCloudLoading);
+      setAiProgress({ pct: 8, label: '1/3 Isolating Subject…' });
       try {
-        const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
-        if (blob) {
-          const cloud = await tryFreeCloudImageTo3D(blob, sourceImageNameRef.current);
+        const preparedBlob = await isolateCanvasForCloud3D(
+          canvas,
+          sourceImageFileRef.current,
+          sourceImageNameRef.current
+        );
+        if (preparedBlob) {
+          const cloud = await tryFreeCloudImageTo3D(preparedBlob, sourceImageNameRef.current, {
+            timeoutMs: 22000,
+            onProgress: (pct, label) => setAiProgress({ pct, label }),
+          });
           if (cloud) {
+            setAiProgress({ pct: 94, label: '3/3 Loading PBR .GLB…' });
             const file = new File([cloud.blob], cloud.filename, {
               type: cloud.ext === 'obj' ? 'model/obj' : 'model/gltf-binary',
             });
-            await handleLoadModelFile(file);
+            await loadModelFileRef.current?.(file);
             onNotify('success', fmt(sx.toastCloudSuccess, { space: cloud.spaceId }));
+            setAiProgress(null);
             setBusy(false);
             return;
           }
         }
-        onNotify('info', sx.toastCloudFallback);
+        setCloudFallbackBanner({
+          kind: 'image',
+          message: 'Public GPU queue busy / Offline — generated local 3D mesh, click Retry Cloud 3D anytime.',
+        });
       } catch {
-        onNotify('info', sx.toastCloudFallback);
+        setCloudFallbackBanner({
+          kind: 'image',
+          message: 'Public GPU queue busy / Offline — generated local 3D mesh, click Retry Cloud 3D anytime.',
+        });
       } finally {
+        setAiProgress(null);
         setBusy(false);
       }
     }
@@ -1379,9 +1473,8 @@ export function Studio3DView({
   }, [
     aiCloudBoost,
     buildFromSourceCanvas,
+    isolateCanvasForCloud3D,
     onNotify,
-    sx.toastCloudFallback,
-    sx.toastCloudLoading,
     sx.toastCloudSuccess,
   ]);
 
@@ -1453,6 +1546,81 @@ export function Studio3DView({
       }
     },
     [clearModelRoot, objPrompt, onNotify, s3d.toastTextErr, sx.toastObjBuilt, syncStats]
+  );
+
+  // True Text-to-3D: Prompt -> FLUX.1-schnell/SDXL-Turbo Concept Image -> RMBG-1.4 -> TripoSR/TRELLIS/Hunyuan3D-2 .GLB
+  const handleGenerateText3DCloud = useCallback(
+    async (promptOverride?: string) => {
+      const prompt = (promptOverride ?? objPrompt).trim();
+      if (!prompt) return;
+      setCloudFallbackBanner(null);
+      setBusy(true);
+      setAiProgress({ pct: 6, label: '1/3 Generating concept image on free GPU…' });
+      try {
+        const concept = await tryFreeCloudTextToImage(prompt, {
+          timeoutMs: 20000,
+          onProgress: (pct, label) => setAiProgress({ pct, label }),
+        });
+        if (concept) {
+          const bmp = await createImageBitmap(concept.blob);
+          const conceptCanvas = document.createElement('canvas');
+          conceptCanvas.width = bmp.width;
+          conceptCanvas.height = bmp.height;
+          const cCtx = conceptCanvas.getContext('2d');
+          if (cCtx) cCtx.drawImage(bmp, 0, 0);
+          bmp.close();
+
+          const conceptFile = new File([concept.blob], `${prompt.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'concept'}.png`, {
+            type: concept.mimeType,
+          });
+          sourceImageCanvasRef.current = conceptCanvas;
+          sourceImageFileRef.current = conceptFile;
+          sourceImageNameRef.current = conceptFile.name;
+          setHasSourceImage(true);
+
+          const preparedBlob = await isolateCanvasForCloud3D(conceptCanvas, conceptFile, conceptFile.name);
+          if (preparedBlob) {
+            const cloud = await tryFreeCloudImageTo3D(preparedBlob, conceptFile.name, {
+              timeoutMs: 24000,
+              onProgress: (pct, label) => setAiProgress({ pct, label }),
+            });
+            if (cloud) {
+              setAiProgress({ pct: 95, label: '3/3 Loading PBR .GLB…' });
+              const glbFile = new File([cloud.blob], cloud.filename, {
+                type: cloud.ext === 'obj' ? 'model/obj' : 'model/gltf-binary',
+              });
+              await loadModelFileRef.current?.(glbFile);
+              onNotify('success', fmt(sx.toastCloudSuccess, { space: `${concept.spaceId} → ${cloud.spaceId}` }));
+              setAiProgress(null);
+              setBusy(false);
+              return;
+            }
+          }
+        }
+        setCloudFallbackBanner({
+          kind: 'text',
+          message: 'Public GPU queue busy / Offline — generated local 3D mesh, click Retry Cloud 3D anytime.',
+        });
+        setAiProgress(null);
+        setBusy(false);
+        handleBuildProceduralObject(prompt, false);
+      } catch {
+        setCloudFallbackBanner({
+          kind: 'text',
+          message: 'Public GPU queue busy / Offline — generated local 3D mesh, click Retry Cloud 3D anytime.',
+        });
+        setAiProgress(null);
+        setBusy(false);
+        handleBuildProceduralObject(prompt, false);
+      }
+    },
+    [
+      handleBuildProceduralObject,
+      isolateCanvasForCloud3D,
+      objPrompt,
+      onNotify,
+      sx.toastCloudSuccess,
+    ]
   );
 
   const handleLoadFontFile = useCallback(
@@ -1695,6 +1863,7 @@ export function Studio3DView({
     },
     [clearModelRoot, material, onNotify, onSaveToVault, s3d.navTitle, s3d.toastLoadedModel, s3d.toastParseErr, s3d.toastUnsupported, syncStats]
   );
+  loadModelFileRef.current = handleLoadModelFile;
 
   useEffect(() => {
     if (!ready || !initialFile || initialFile.token === lastInitialTokenRef.current) return;
@@ -2056,6 +2225,40 @@ export function Studio3DView({
             </div>
           )}
 
+          {!aiProgress && cloudFallbackBanner && (
+            <div
+              role="status"
+              data-testid="cloud-fallback-banner"
+              className="absolute left-1/2 top-14 z-20 flex w-[min(460px,92%)] -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-[#12100B]/95 px-3.5 py-2 text-[11.5px] text-amber-100 shadow-xl"
+            >
+              <span className="min-w-0 flex-1 leading-snug">{cloudFallbackBanner.message}</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (cloudFallbackBanner.kind === 'text') {
+                      void handleGenerateText3DCloud();
+                    } else {
+                      void handleGenerateFromCurrentImage(true);
+                    }
+                  }}
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/15 px-2.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-amber-400/25"
+                >
+                  <Cloud className="h-3 w-3" aria-hidden="true" />
+                  Retry Cloud 3D
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss banner"
+                  onClick={() => setCloudFallbackBanner(null)}
+                  className="rounded-md px-1.5 py-0.5 text-[12px] text-amber-200/70 hover:text-amber-100"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Minimal Top Spec & Interactive Gizmo Overlay */}
           <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start justify-between gap-2">
             <div
@@ -2235,7 +2438,7 @@ export function Studio3DView({
           className="border-b p-3"
           style={{ borderColor: 'var(--border-hairline)' }}
         >
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <h1
                 className="font-display truncate text-[15px] font-bold"
@@ -2247,15 +2450,18 @@ export function Studio3DView({
                 {s3d.subtitle}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={loadSampleSculpture}
-              className="dp-surface-btn touch-manipulation inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold"
-              style={{ color: 'var(--accent-text)' }}
-            >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              {s3d.trySample}
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <CopyToolLinkButton tool="3d-studio" compact onNotify={onNotify} />
+              <button
+                type="button"
+                onClick={loadSampleSculpture}
+                className="dp-surface-btn touch-manipulation inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold"
+                style={{ color: 'var(--accent-text)' }}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                {s3d.trySample}
+              </button>
+            </div>
           </div>
 
           <div
@@ -2890,21 +3096,35 @@ export function Studio3DView({
                     <button
                       type="button"
                       disabled={busy || !ready}
-                      onClick={() => handleBuildProceduralObject(undefined, false)}
+                      onClick={() => void handleGenerateText3DCloud()}
                       className="dp-accent-btn touch-manipulation inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl text-[12.5px] font-semibold disabled:opacity-50"
                     >
-                      <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{sx.objGenerateBtn}</span>
+                      <Cloud className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Generate 360° .GLB (Free GPU)</span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={busy || !ready}
-                      onClick={() => handleBuildProceduralObject(undefined, true)}
-                      className="dp-surface-btn touch-manipulation inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border text-[12px] font-medium disabled:opacity-50"
-                    >
-                      <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{sx.objAddBtn}</span>
-                    </button>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busy || !ready}
+                        onClick={() => handleBuildProceduralObject(undefined, false)}
+                        className="dp-surface-btn touch-manipulation inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border text-[11.5px] font-medium disabled:opacity-50"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Instant Local</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || !ready}
+                        onClick={() => handleBuildProceduralObject(undefined, true)}
+                        className="dp-surface-btn touch-manipulation inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border text-[11.5px] font-medium disabled:opacity-50"
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Add to Scene</span>
+                      </button>
+                    </div>
+                    <p className="text-[10px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                      Zero-key pipeline: FLUX / SDXL-Turbo → RMBG-1.4 → TripoSR / TRELLIS / Hunyuan3D-2 with instant offline fallback.
+                    </p>
                   </div>
                 </div>
               ) : (

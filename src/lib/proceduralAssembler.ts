@@ -6,6 +6,8 @@
 
 export type ProceduralObjectKind =
   | 'jet'
+  | 'drone'
+  | 'helmet'
   | 'sword'
   | 'car'
   | 'robot'
@@ -35,6 +37,16 @@ export interface ProceduralBlueprint {
 }
 
 const KEYWORD_RULES: { kind: ProceduralObjectKind; label: string; words: string[] }[] = [
+  {
+    kind: 'drone',
+    label: 'Stealth Drone',
+    words: ['drone', 'quadcopter', 'uav', 'copter', '无人机', 'ドローン', '드론'],
+  },
+  {
+    kind: 'helmet',
+    label: 'Sci-Fi Helmet',
+    words: ['helmet', 'visor', 'mask', 'headgear', '头盔', 'ヘルメット', '헬멧', 'casque moto'],
+  },
   {
     kind: 'jet',
     label: 'Spaceship',
@@ -92,15 +104,17 @@ const COLOR_MODIFIERS: { words: string[]; hex: string; accent: string }[] = [
   { words: ['red', 'crimson', 'scarlet', 'ruby', '红', '赤'], hex: '#EF4444', accent: '#FCA5A5' },
   { words: ['emerald', 'green', 'jade', 'forest', 'lime', '绿', '緑'], hex: '#10B981', accent: '#6EE7B7' },
   { words: ['purple', 'violet', 'amethyst', 'lavender', '紫'], hex: '#8B5CF6', accent: '#C4B5FD' },
-  { words: ['pink', 'rose', 'magenta', 'cyber', 'neon', '粉', '霓虹'], hex: '#EC4899', accent: '#22D3EE' },
+  { words: ['pink', 'rose', 'magenta', '粉'], hex: '#EC4899', accent: '#22D3EE' },
   { words: ['orange', 'copper', 'bronze', 'sunset', '橙'], hex: '#F97316', accent: '#FDBA74' },
-  { words: ['silver', 'chrome', 'white', 'ice', 'snow', '银', '白'], hex: '#E2E8F0', accent: '#38BDF8' },
   { words: ['black', 'obsidian', 'dark', 'shadow', 'stealth', '黑'], hex: '#1E293B', accent: '#22D3EE' },
+  { words: ['silver', 'chrome', 'white', 'snow', '银', '白'], hex: '#E2E8F0', accent: '#38BDF8' },
   { words: ['blue', 'cyan', 'teal', 'aqua', 'ice', '蓝', '青'], hex: '#06B6D4', accent: '#67E8F9' },
 ];
 
 const DEFAULT_PALETTES: Record<ProceduralObjectKind, ProceduralPalette> = {
   jet: { primary: '#E2E8F0', secondary: '#334155', accent: '#22D3EE', dark: '#0F172A', metalness: 0.78, roughness: 0.24, emissiveIntensity: 1.1 },
+  drone: { primary: '#1E293B', secondary: '#475569', accent: '#22D3EE', dark: '#020617', metalness: 0.76, roughness: 0.28, emissiveIntensity: 1.25 },
+  helmet: { primary: '#CBD5E1', secondary: '#334155', accent: '#38BDF8', dark: '#0F172A', metalness: 0.85, roughness: 0.18, emissiveIntensity: 1.1 },
   sword: { primary: '#E2E8F0', secondary: '#D97706', accent: '#38BDF8', dark: '#1E293B', metalness: 0.92, roughness: 0.16, emissiveIntensity: 0.9 },
   car: { primary: '#EF4444', secondary: '#1E293B', accent: '#38BDF8', dark: '#0F172A', metalness: 0.72, roughness: 0.22, emissiveIntensity: 0.95 },
   robot: { primary: '#CBD5E1', secondary: '#475569', accent: '#22D3EE', dark: '#0F172A', metalness: 0.68, roughness: 0.28, emissiveIntensity: 1.15 },
@@ -163,14 +177,14 @@ export function parsePromptToBlueprint(rawPrompt: string): ProceduralBlueprint {
 }
 
 export const QUICK_OBJECT_PROMPTS: { kind: ProceduralObjectKind; prompt: string }[] = [
+  { kind: 'drone', prompt: 'cyber stealth drone' },
+  { kind: 'helmet', prompt: 'sci-fi visor helmet' },
   { kind: 'jet', prompt: 'cyber spaceship' },
   { kind: 'sword', prompt: 'neon sword' },
   { kind: 'car', prompt: 'red sports car' },
   { kind: 'robot', prompt: 'mecha robot' },
   { kind: 'planet', prompt: 'saturn planet' },
   { kind: 'trophy', prompt: 'gold trophy' },
-  { kind: 'headphones', prompt: 'studio headphones' },
   { kind: 'crystal', prompt: 'emerald crystal' },
   { kind: 'house', prompt: 'cozy house' },
-  { kind: 'tree', prompt: 'pine tree' },
 ];

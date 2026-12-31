@@ -392,7 +392,7 @@ export function BgRemovalStudioModal({
       onClick={onClose}
     >
       <div
-        className="dp-popover flex h-[92dvh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
+        className="dp-popover flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Studio Bar */}
@@ -476,12 +476,12 @@ export function BgRemovalStudioModal({
               style={{ borderColor: 'var(--border-hairline)' }}
             >
               {!session ? (
-                <div className="relative flex max-h-[64dvh] min-h-[240px] min-w-[280px] flex-col items-center justify-center">
+                <div className="relative flex max-h-[64vh] min-h-[240px] min-w-[280px] flex-col items-center justify-center">
                   {originalPreviewUrl && (
                     <img
                       src={originalPreviewUrl}
                       alt={file.name}
-                      className="block max-h-[64dvh] max-w-full object-contain"
+                      className="block max-h-[64vh] max-w-full object-contain"
                     />
                   )}
                   <div className="absolute inset-x-4 bottom-4 rounded-xl border border-white/15 bg-slate-950/80 px-4 py-2.5 text-center text-[12px] text-slate-200 backdrop-blur-md">
@@ -503,7 +503,7 @@ export function BgRemovalStudioModal({
                     transform: `scale(${zoomPct / 100})`,
                     transformOrigin: 'center center',
                   }}
-                  className={`block max-h-[64dvh] max-w-full touch-none object-contain ${
+                  className={`block max-h-[64vh] max-w-full touch-none object-contain ${
                     brushTool === 'view' ? 'cursor-default' : 'cursor-crosshair'
                   }`}
                 />

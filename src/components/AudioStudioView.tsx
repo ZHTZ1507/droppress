@@ -11,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getAudioContextCtor } from '../lib/browserCompat';
 import { TRANSLATIONS, fmt, type SupportedLocale } from '../lib/i18n';
 import { createSampleAudioFile } from '../lib/sampleFiles';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
@@ -183,7 +184,9 @@ export function AudioStudioView({ locale = 'en', initialFile, onNotify, onSaveTo
       if (navigator.mediaDevices?.getUserMedia) {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         mediaStreamRef.current = stream;
-        const ctx = new AudioContext();
+        const AudioCtx = getAudioContextCtor();
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
         audioCtxRef.current = ctx;
         const src = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();

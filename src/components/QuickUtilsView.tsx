@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
 import {
   generateStrongPassword,
   generateUuidV4,
@@ -240,7 +241,9 @@ export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNoti
             </h1>
             <p className="mt-1 text-[13.5px] text-[#98A2B3]">{u.utilsSimpleHint}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyToolLinkButton tool="utils" compact onNotify={onNotify} />
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
             {(
               [
                 ['qr', t.qrGenerator],
@@ -260,6 +263,7 @@ export function QuickUtilsView({ isPro, locale = 'en', t, onOpenProModal, onNoti
                 {label}
               </button>
             ))}
+            </div>
           </div>
         </div>
 

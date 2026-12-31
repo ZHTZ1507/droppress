@@ -5,7 +5,7 @@ type WhisperPipelineFn = ((
   options?: Record<string, unknown>
 ) => Promise<unknown>) & { dispose?: () => Promise<void> | void };
 
-const WHISPER_MODEL_ID = 'onnx-community/whisper-tiny.en';
+const WHISPER_MODEL_ID = 'Xenova/whisper-tiny';
 
 let cachedWhisperPromise: Promise<WhisperPipelineFn> | null = null;
 let cachedWhisperDevice: 'webgpu' | 'wasm' | null = null;

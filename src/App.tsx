@@ -40,6 +40,7 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { Sidebar, type ToolModule } from './components/Sidebar';
 import { ToolStepHeader } from './components/ToolStepHeader';
 import { VaultDrawer } from './components/VaultDrawer';
+import { copyTextSafely } from './lib/appLinks';
 import { inspectFileMetadata } from './lib/exifParser';
 import { detectFileKind, formatBytes } from './lib/format';
 import {
@@ -62,6 +63,11 @@ import {
 } from './lib/license';
 import { IS_PUBLIC_BETA } from './lib/licenseConfig';
 import { decodeShortLinkToken, incrementShortLinkClick } from './lib/linkCodec';
+import {
+  getCanonicalToolSlug,
+  getToolPageTitle,
+  parseToolDeepLink,
+} from './lib/toolDeepLink';
 import { mergePdfFiles, optimizeSinglePdf, probePdfPageCount } from './lib/pdfProcessor';
 import {
   DEFAULT_PRESETS,
@@ -206,7 +212,11 @@ function revokeItemUrls(item: DropItem): void {
 }
 
 export default function App() {
-  const [activeTool, setActiveTool] = useState<ToolModule>('media');
+  const initialDeepLink = useMemo(
+    () => (typeof window !== 'undefined' ? parseToolDeepLink(window.location.search) : null),
+    []
+  );
+  const [activeTool, setActiveTool] = useState<ToolModule>(initialDeepLink?.tool ?? 'media');
   const [localePref, setLocalePref] = useState<LocalePreference>(() => loadLocalePreference());
   const resolvedLocale = useMemo(() => resolveLocale(localePref), [localePref]);
   const t = TRANSLATIONS[resolvedLocale];
@@ -215,9 +225,11 @@ export default function App() {
   const p = POLISH_LOCALES[resolvedLocale];
 
   const [items, setItems] = useState<DropItem[]>([]);
-  const [mediaQuickMode, setMediaQuickMode] = useState<'bg' | 'photos' | null>(null);
+  const [mediaQuickMode, setMediaQuickMode] = useState<'bg' | 'photos' | null>(() =>
+    initialDeepLink?.slug === 'bg-remove' ? 'bg' : null
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<InspectorTab>('image');
+  const [activeTab, setActiveTab] = useState<InspectorTab>(initialDeepLink?.inspectorTab ?? 'image');
   const [isDragActive, setIsDragActive] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [bgAiProgress, setBgAiProgress] = useState<{ pct: number; label: string } | null>(null);
@@ -292,6 +304,51 @@ export default function App() {
     setToast({ id: Date.now(), tone, message });
     toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
   }, []);
+
+  useEffect(() => {
+    const onToastEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tone?: ToastState['tone']; message?: string }>).detail;
+      if (detail?.message) {
+        showToast(detail.tone ?? 'success', detail.message);
+      }
+    };
+    window.addEventListener('droppress:toast', onToastEvent);
+    return () => window.removeEventListener('droppress:toast', onToastEvent);
+  }, [showToast]);
+
+  const hasMountedToolSyncRef = useRef(false);
+  useEffect(() => {
+    const hasExplicitTool =
+      activeTool !== 'media' ||
+      mediaQuickMode === 'bg' ||
+      Boolean(initialDeepLink?.slug);
+
+    if (typeof document !== 'undefined') {
+      document.title = getToolPageTitle(activeTool, hasExplicitTool);
+    }
+
+    if (typeof window === 'undefined' || typeof window.history?.replaceState !== 'function') {
+      return;
+    }
+
+    if (!hasMountedToolSyncRef.current) {
+      hasMountedToolSyncRef.current = true;
+      if (!initialDeepLink) return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    if (activeTool === 'media' && mediaQuickMode !== 'bg') {
+      params.delete('tool');
+    } else {
+      params.set('tool', getCanonicalToolSlug(activeTool));
+    }
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [activeTool, initialDeepLink, mediaQuickMode]);
 
   const handleChangeLocale = useCallback((pref: LocalePreference) => {
     setLocalePref(pref);
@@ -1459,7 +1516,7 @@ export default function App() {
   );
 
   return (
-    <div className="relative flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden bg-transparent text-[#EEF0F4] lg:h-dvh lg:w-screen lg:overflow-hidden">
+    <div className="dp-min-h-viewport lg:dp-h-viewport relative flex min-h-screen w-full max-w-full flex-col overflow-x-hidden bg-transparent text-[#EEF0F4] lg:h-screen lg:w-screen lg:overflow-hidden">
       <div aria-hidden="true" className="dp-cursor-ambient" />
       <input
         id="droppress-file-input"
@@ -1570,7 +1627,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard.writeText(resolvedShortLink.url);
+                void copyTextSafely(resolvedShortLink.url);
                 showToast('success', s.shortLinkCopiedUrl);
               }}
               className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium"
@@ -1975,7 +2032,7 @@ export default function App() {
 
       {/* Global drag-over overlay */}
       {isDragActive && (
-        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#0B0D10]/80 backdrop-blur-xs">
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#0B0D10]/80 backdrop-blur-sm">
           <div className="rounded-2xl border-2 border-dashed border-[#3B82F6] bg-[#12151A] px-10 py-8 text-center">
             <p className="font-display text-[20px] font-semibold text-[#EEF0F4]">
               {t.heroTitleActive}

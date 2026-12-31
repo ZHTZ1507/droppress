@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CopyToolLinkButton } from './CopyToolLinkButton';
 import {
   buildIcsCalendarInvite,
   buildMeetingMarkdown,
@@ -308,7 +309,9 @@ export function WorkspaceView({ locale = 'en', onNotify }: WorkspaceViewProps) {
             </h1>
             <p className="mt-1 text-[13px] text-[#98A2B3]">{s.wsSub}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyToolLinkButton tool="workspace" compact onNotify={onNotify} />
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#12151A] p-1">
             {(
               [
                 ['notes', s.wsTabNotes, FolderTree],
@@ -329,6 +332,7 @@ export function WorkspaceView({ locale = 'en', onNotify }: WorkspaceViewProps) {
                 {label}
               </button>
             ))}
+            </div>
           </div>
         </div>
 
@@ -869,7 +873,7 @@ export function WorkspaceView({ locale = 'en', onNotify }: WorkspaceViewProps) {
                           {streak}{s.wsStreakSuffix}
                         </span>
                       </div>
-                      <div className="grid grid-cols-15 gap-1">
+                      <div className="grid grid-cols-[repeat(15,minmax(0,1fr))] gap-1">
                         {last30Days.map((day) => {
                           const active = h.completedDates.includes(day);
                           return (
@@ -877,7 +881,7 @@ export function WorkspaceView({ locale = 'en', onNotify }: WorkspaceViewProps) {
                               key={day}
                               title={day}
                               style={active ? { backgroundColor: 'var(--accent)' } : undefined}
-                              className={`h-3 rounded-xs ${active ? '' : 'bg-white/[0.08]'}`}
+                              className={`h-3 rounded-sm ${active ? '' : 'bg-white/[0.08]'}`}
                             />
                           );
                         })}
