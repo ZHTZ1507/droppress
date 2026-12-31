@@ -33,6 +33,8 @@ import { formatBytes } from '../lib/format';
 import { fmt } from '../lib/i18n';
 import type { SupportedLocale } from '../lib/i18nTypes';
 import type { ToolModule } from '../lib/smartRouter';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
+import { hasSignificantTransparency } from '../lib/emblem3d';
 import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
 import { STUDIO3D_EXTRA_LOCALES } from '../lib/studio3dExtraLocales';
 import {
@@ -41,7 +43,7 @@ import {
 } from '../lib/proceduralAssembler';
 import { buildProceduralObject } from '../lib/proceduralBuilders';
 import { tryFreeCloudImageTo3D } from '../lib/aiCloud3dBridge';
-import { buildOpentypeVectorText3D } from '../lib/vectorText3d';
+import { buildOpentypeVectorText3D, loadDefaultTtfFontBuffer } from '../lib/vectorText3d';
 import {
   DEFAULT_MATERIAL,
   DEFAULT_TRANSFORM,
@@ -367,6 +369,7 @@ function createPrimitiveMesh(
 }
 
 const DEFAULT_RES_FOR_MODE: Record<Image3DMode, number> = {
+  emblem: 180,
   volumetric: 112,
   relief: 120,
   cutout: 56,
@@ -383,6 +386,7 @@ export function Studio3DView({
 }: Studio3DViewProps) {
   const s3d = STUDIO3D_LOCALES[locale];
   const sx = STUDIO3D_EXTRA_LOCALES[locale];
+  const aiCopy = AI_HUB_LOCALES[locale];
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const runtimeRef = useRef<ThreeRuntime | null>(null);
@@ -396,6 +400,7 @@ export function Studio3DView({
   const sourceImageCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sourceImageFileRef = useRef<File | null>(null);
   const sourceImageNameRef = useRef<string>('colorful-logo.png');
+  const sourceDepthMapRef = useRef<{ data: Float32Array; width: number; height: number } | null>(null);
   const customFontBufferRef = useRef<ArrayBuffer | null>(null);
   const rebuildTimerRef = useRef<number | null>(null);
   const suppressTransformSyncRef = useRef(false);
@@ -406,6 +411,7 @@ export function Studio3DView({
   const [ready, setReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [aiProgress, setAiProgress] = useState<{ pct: number; label: string } | null>(null);
   const [recordingWebm, setRecordingWebm] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [activeTab, setActiveTab] = useState<'scene' | 'image3d' | 'text3d' | 'export'>('scene');
@@ -431,15 +437,15 @@ export function Studio3DView({
   const [material, setMaterial] = useState<MaterialState>(DEFAULT_MATERIAL);
   const [hasCustomImported, setHasCustomImported] = useState(false);
 
-  // Full-Color 360° Volumetric Image-to-3D controls
-  const [imgMode, setImgMode] = useState<Image3DMode>('volumetric');
-  const [imgResolution, setImgResolution] = useState<number>(DEFAULT_RES_FOR_MODE.volumetric);
+  // Full-Color 3D Emblem (default) & 360° Volumetric Depth Pillow controls
+  const [imgMode, setImgMode] = useState<Image3DMode>('emblem');
+  const [imgResolution, setImgResolution] = useState<number>(DEFAULT_RES_FOR_MODE.emblem);
   const [imgDepth, setImgDepth] = useState<number>(0.62);
   const [imgBaseThickness, setImgBaseThickness] = useState<number>(0.18);
   const [imgMicroDetail, setImgMicroDetail] = useState<number>(0.14);
   const [imgSmoothing, setImgSmoothing] = useState<number>(1);
   const [imgInvert, setImgInvert] = useState<boolean>(false);
-  const [imgAlphaCutoff, setImgAlphaCutoff] = useState<number>(110);
+  const [imgAlphaCutoff, setImgAlphaCutoff] = useState<number>(128);
   const [imgAutoCutout, setImgAutoCutout] = useState<boolean>(true);
   const [aiCloudBoost, setAiCloudBoost] = useState<boolean>(false);
   const [hasSourceImage, setHasSourceImage] = useState(false);
@@ -453,9 +459,9 @@ export function Studio3DView({
   const [textPreset, setTextPreset] = useState<Text3DPresetId>('two-tone');
   const [textFrontColor, setTextFrontColor] = useState('#22D3EE');
   const [textSideColor, setTextSideColor] = useState('#1E293B');
-  const [textDepth, setTextDepth] = useState(0.28);
-  const [textBevelThick, setTextBevelThick] = useState(0.045);
-  const [textBevelSize, setTextBevelSize] = useState(0.025);
+  const [textDepth, setTextDepth] = useState(0.45);
+  const [textBevelThick, setTextBevelThick] = useState(0.05);
+  const [textBevelSize, setTextBevelSize] = useState(0.04);
   const [textSpacing, setTextSpacing] = useState(0.35);
   const [textCurvedArc, setTextCurvedArc] = useState(false);
 
@@ -481,12 +487,13 @@ export function Studio3DView({
 
   const localizedImgModeName = useCallback(
     (mode: Image3DMode): string => {
-      if (mode === 'volumetric') return sx.imgModeVolumetric;
+      if (mode === 'emblem') return aiCopy.studio3dEmblemMode;
+      if (mode === 'volumetric') return aiCopy.studio3dPillowMode;
       if (mode === 'cutout') return s3d.imgModeCutout;
       if (mode === 'voxel') return s3d.imgModeVoxel;
       return s3d.imgModeRelief;
     },
-    [s3d.imgModeCutout, s3d.imgModeRelief, s3d.imgModeVoxel, sx.imgModeVolumetric]
+    [aiCopy.studio3dEmblemMode, aiCopy.studio3dPillowMode, s3d.imgModeCutout, s3d.imgModeRelief, s3d.imgModeVoxel]
   );
 
   const syncStats = useCallback(() => {
@@ -852,6 +859,9 @@ export function Studio3DView({
       cancelled = true;
       for (const fn of cleanupFns) fn();
       cleanupFns = [];
+      // Release lazily loaded AI cutout / depth tensors to protect mobile RAM
+      void import('../lib/bgRemoval').then((m) => m.disposeSegmentationPipelines()).catch(() => {});
+      void import('../lib/neuralDepth3d').then((m) => m.disposeDepthPipeline()).catch(() => {});
     };
   }, [applyLightingPreset]);
 
@@ -1037,6 +1047,31 @@ export function Studio3DView({
     [hasCustomImported]
   );
 
+  const frameCameraToObject = useCallback(
+    (targetObj: import('three').Object3D, yawFactor = 0.28, pitchFactor = 0.22) => {
+      const rt = runtimeRef.current;
+      if (!rt) return;
+      const box = new rt.THREE.Box3().setFromObject(targetObj);
+      if (box.isEmpty()) return;
+      const size = box.getSize(new rt.THREE.Vector3());
+      const center = box.getCenter(new rt.THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z, 0.5);
+      const fovRad = rt.THREE.MathUtils.degToRad(rt.camera.fov);
+      const aspect = Math.max(0.5, rt.camera.aspect || 1.2);
+      const fitHeightDist = maxDim / (2 * Math.tan(fovRad / 2));
+      const fitWidthDist = (size.x / aspect) / (2 * Math.tan(fovRad / 2));
+      const dist = Math.max(2.1, Math.max(fitHeightDist, fitWidthDist) * 1.48);
+      rt.camera.position.set(
+        center.x + dist * yawFactor,
+        Math.max(0.55, center.y + dist * pitchFactor),
+        center.z + dist
+      );
+      rt.controls.target.copy(center);
+      rt.controls.update();
+    },
+    []
+  );
+
   // Build / rebuild Full-Color Image-to-3D from the current offscreen canvas
   const buildFromSourceCanvas = useCallback(
     async (
@@ -1052,6 +1087,9 @@ export function Studio3DView({
         alphaThreshold: number;
         autoCutout: boolean;
         microDetail: number;
+        depthMap: Float32Array;
+        depthMapWidth: number;
+        depthMapHeight: number;
       }>,
       silent = false
     ) => {
@@ -1066,6 +1104,13 @@ export function Studio3DView({
       const alphaThreshold = opts?.alphaThreshold ?? imgAlphaCutoff;
       const autoCutout = opts?.autoCutout ?? imgAutoCutout;
       const microDetail = opts?.microDetail ?? imgMicroDetail;
+      const activeDepth = opts?.depthMap
+        ? {
+            data: opts.depthMap,
+            width: opts.depthMapWidth ?? canvas.width,
+            height: opts.depthMapHeight ?? canvas.height,
+          }
+        : sourceDepthMapRef.current;
 
       setBusy(true);
       try {
@@ -1079,6 +1124,9 @@ export function Studio3DView({
           alphaThreshold,
           autoCutout,
           microDetail,
+          depthMap: activeDepth?.data,
+          depthMapWidth: activeDepth?.width,
+          depthMapHeight: activeDepth?.height,
           wireframe: material.wireframe,
         });
         clearModelRoot();
@@ -1089,10 +1137,7 @@ export function Studio3DView({
         setHasCustomImported(true);
         setModelName(replaceFileExt(sourceName, 'glb'));
         syncStats();
-        // Frame camera cleanly at a slight 3/4 angle so rounded 360° volume reads instantly
-        rt.camera.position.set(1.65, 1.55, 4.15);
-        rt.controls.target.set(0, 1.25, 0);
-        rt.controls.update();
+        frameCameraToObject(rt.modelRoot, 0.34, 0.22);
         rt.requestRender();
         if (!silent) {
           setBurstKey((k) => k + 1);
@@ -1110,6 +1155,7 @@ export function Studio3DView({
     },
     [
       clearModelRoot,
+      frameCameraToObject,
       imgAlphaCutoff,
       imgAutoCutout,
       imgBaseThickness,
@@ -1166,31 +1212,68 @@ export function Studio3DView({
 
         const maxSrc = 512;
         const scale = Math.min(1, maxSrc / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-        const canvas = document.createElement('canvas');
+        let canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
         canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) throw new Error(s3d.toastImgErr);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        // Mandatory auto-cutout via briaai/RMBG-1.4 when uploaded photo lacks transparency
+        let cutoutDone = false;
+        const initialRgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        if (imgAutoCutout && !hasSignificantTransparency(initialRgba, 128)) {
+          try {
+            setAiProgress({ pct: 8, label: aiCopy.studio3dAutoCutoutMsg });
+            onNotify('info', aiCopy.studio3dAutoCutoutMsg);
+            const { removeBackgroundWithAI } = await import('../lib/bgRemoval');
+            const aiResult = await removeBackgroundWithAI(
+              file,
+              (pct, label) => setAiProgress({ pct: Math.min(95, pct), label }),
+              'briaai/RMBG-1.4'
+            );
+            const bitmap = await createImageBitmap(aiResult.blob);
+            const cutCanvas = document.createElement('canvas');
+            cutCanvas.width = Math.max(1, Math.round(bitmap.width * Math.min(1, maxSrc / Math.max(bitmap.width, bitmap.height))));
+            cutCanvas.height = Math.max(1, Math.round(bitmap.height * Math.min(1, maxSrc / Math.max(bitmap.width, bitmap.height))));
+            const cutCtx = cutCanvas.getContext('2d');
+            if (cutCtx) {
+              cutCtx.drawImage(bitmap, 0, 0, cutCanvas.width, cutCanvas.height);
+              canvas = cutCanvas;
+              cutoutDone = true;
+            }
+            bitmap.close();
+            URL.revokeObjectURL(aiResult.url);
+          } catch {
+            // Offline or WASM memory constrained — gracefully fall back to border flood cutout
+          } finally {
+            setAiProgress(null);
+          }
+        }
 
         sourceImageCanvasRef.current = canvas;
         sourceImageFileRef.current = file;
         sourceImageNameRef.current = file.name;
+        sourceDepthMapRef.current = null;
         setHasSourceImage(true);
         setActiveTab('image3d');
-        await buildFromSourceCanvas(canvas, file.name);
+        await buildFromSourceCanvas(canvas, file.name, cutoutDone ? { autoCutout: false } : undefined);
       } catch (err) {
         onNotify('error', err instanceof Error ? err.message : s3d.toastImgErr);
         setBusy(false);
+        setAiProgress(null);
       }
     },
-    [buildFromSourceCanvas, onNotify, s3d.toastImgErr]
+    [aiCopy.studio3dAutoCutoutMsg, buildFromSourceCanvas, imgAutoCutout, onNotify, s3d.toastImgErr]
   );
 
   const handleRunNeuralSubjectCutout = useCallback(async () => {
     const canvas = sourceImageCanvasRef.current;
     if (!canvas) return;
     setBusy(true);
+    setAiProgress({ pct: 6, label: 'Caching AI Cutout Model locally...' });
+    let cutCanvas = canvas;
+    let cutoutSucceeded = false;
     try {
       let srcFile = sourceImageFileRef.current;
       if (!srcFile) {
@@ -1199,26 +1282,65 @@ export function Studio3DView({
         srcFile = new File([blob], sourceImageNameRef.current, { type: 'image/png' });
       }
       const { removeBackgroundWithAI } = await import('../lib/bgRemoval');
-      const result = await removeBackgroundWithAI(srcFile, undefined, 'briaai/RMBG-1.4');
+      const result = await removeBackgroundWithAI(
+        srcFile,
+        (pct, label) => setAiProgress({ pct: Math.round(pct * 0.5), label }),
+        'briaai/RMBG-1.4'
+      );
       const bitmap = await createImageBitmap(result.blob);
-      const cutCanvas = document.createElement('canvas');
-      cutCanvas.width = bitmap.width;
-      cutCanvas.height = bitmap.height;
-      const ctx = cutCanvas.getContext('2d');
+      const nextCanvas = document.createElement('canvas');
+      nextCanvas.width = bitmap.width;
+      nextCanvas.height = bitmap.height;
+      const ctx = nextCanvas.getContext('2d');
       if (ctx) ctx.drawImage(bitmap, 0, 0);
       bitmap.close();
       URL.revokeObjectURL(result.url);
 
-      sourceImageCanvasRef.current = cutCanvas;
-      onNotify('info', sx.toastAiCutoutDone);
-      await buildFromSourceCanvas(cutCanvas, sourceImageNameRef.current, { mode: 'volumetric' });
+      sourceImageCanvasRef.current = nextCanvas;
+      cutCanvas = nextCanvas;
+      cutoutSucceeded = true;
     } catch {
       onNotify('info', sx.toastAiCutoutFallback);
-      await buildFromSourceCanvas(canvas, sourceImageNameRef.current, {
+    }
+
+    // Step 2: Run local Depth-Anything neural depth estimation for true 3D relief volume
+    let neuralDepth: { data: Float32Array; width: number; height: number } | undefined;
+    try {
+      setAiProgress({ pct: 52, label: 'Caching AI Depth Model locally...' });
+      const { estimateNeuralDepthFromCanvas } = await import('../lib/neuralDepth3d');
+      const depthRes = await estimateNeuralDepthFromCanvas(cutCanvas, (pct, label) =>
+        setAiProgress({ pct: Math.min(98, 50 + Math.round(pct * 0.48)), label })
+      );
+      neuralDepth = {
+        data: depthRes.depthMap,
+        width: depthRes.width,
+        height: depthRes.height,
+      };
+      sourceDepthMapRef.current = neuralDepth;
+    } catch {
+      sourceDepthMapRef.current = null;
+    }
+
+    try {
+      setAiProgress({ pct: 99, label: 'Building 3D solid mesh…' });
+      await buildFromSourceCanvas(cutCanvas, sourceImageNameRef.current, {
         mode: 'volumetric',
-        autoCutout: true,
+        autoCutout: !cutoutSucceeded,
+        alphaThreshold: 128,
+        depthMap: neuralDepth?.data,
+        depthMapWidth: neuralDepth?.width,
+        depthMapHeight: neuralDepth?.height,
       });
+      if (cutoutSucceeded || neuralDepth) {
+        onNotify(
+          'success',
+          neuralDepth
+            ? 'AI Cutout + Neural Depth 3D mesh ready!'
+            : sx.toastAiCutoutDone
+        );
+      }
     } finally {
+      setAiProgress(null);
       setBusy(false);
     }
   }, [buildFromSourceCanvas, onNotify, sx.toastAiCutoutDone, sx.toastAiCutoutFallback]);
@@ -1268,6 +1390,7 @@ export function Studio3DView({
     sourceImageCanvasRef.current = logoCanvas;
     sourceImageFileRef.current = null;
     sourceImageNameRef.current = 'sample-colorful-logo.png';
+    sourceDepthMapRef.current = null;
     setHasSourceImage(true);
     setActiveTab('image3d');
     await buildFromSourceCanvas(logoCanvas, 'sample-colorful-logo.png');
@@ -1346,7 +1469,7 @@ export function Studio3DView({
     [onNotify, sx.toastFontErr, sx.toastFontLoaded]
   );
 
-  // Mode B: Offline Vector 3D Typography (opentype.js for custom .TTF/.OTF + smooth bevels)
+  // Mode B: Vector 3D Typography (opentype.js with uploaded or cached Poppins-Bold .TTF + smooth bevels)
   const handleGenerateText3D = useCallback(
     async (append = false) => {
       const rt = runtimeRef.current;
@@ -1357,9 +1480,18 @@ export function Studio3DView({
       }
       setBusy(true);
       try {
-        const textObj = customFontBufferRef.current
+        let fontBuffer = customFontBufferRef.current;
+        if (!fontBuffer) {
+          try {
+            fontBuffer = await loadDefaultTtfFontBuffer();
+          } catch {
+            fontBuffer = null;
+          }
+        }
+
+        const textObj = fontBuffer
           ? await buildOpentypeVectorText3D(rt.THREE, {
-              fontBuffer: customFontBufferRef.current,
+              fontBuffer,
               text: textValue,
               preset: textPreset,
               frontColor: textFrontColor,
@@ -1392,13 +1524,12 @@ export function Studio3DView({
           setTransform(DEFAULT_TRANSFORM);
           setMaterialPreset('original');
           setModelName(`${textValue.trim().slice(0, 14).replace(/[^a-zA-Z0-9_-]/g, '_') || 'text3d'}.glb`);
-          rt.camera.position.set(0.95, 1.35, 4.05);
-          rt.controls.target.set(0, 0.85, 0);
-          rt.controls.update();
+          frameCameraToObject(rt.modelRoot, 0.22, 0.16);
         } else {
           groundAndCenterObject(rt.THREE, textObj, 2.1);
           textObj.position.z += 1.05;
           rt.modelRoot.add(textObj);
+          frameCameraToObject(rt.modelRoot, 0.28, 0.2);
         }
         setHasCustomImported(true);
         syncStats();
@@ -1414,6 +1545,7 @@ export function Studio3DView({
     },
     [
       clearModelRoot,
+      frameCameraToObject,
       material.wireframe,
       onNotify,
       s3d.textEmptyError,
@@ -1826,9 +1958,11 @@ export function Studio3DView({
       ? { min: 14, max: 48, step: 2 }
       : imgMode === 'cutout'
         ? { min: 24, max: 88, step: 4 }
-        : imgMode === 'volumetric'
-          ? { min: 64, max: 168, step: 8 }
-          : { min: 48, max: 200, step: 8 };
+        : imgMode === 'emblem'
+          ? { min: 96, max: 224, step: 8 }
+          : imgMode === 'volumetric'
+            ? { min: 64, max: 168, step: 8 }
+            : { min: 48, max: 200, step: 8 };
 
   return (
     <main className="pb-mobile-nav-safe relative flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -1900,6 +2034,24 @@ export function Studio3DView({
               <div className="text-center">
                 <p className="text-[15px] font-semibold text-[#EEF0F4]">{s3d.dropOverlayTitle}</p>
                 <p className="mt-1 text-[12px] text-[#94A3B8]">{s3d.dropOverlaySub}</p>
+              </div>
+            </div>
+          )}
+
+          {aiProgress && (
+            <div className="pointer-events-none absolute left-1/2 top-14 z-20 flex w-[min(340px,88%)] -translate-x-1/2 flex-col gap-1.5 rounded-xl border border-cyan-400/40 bg-[#090D16]/95 px-3.5 py-2.5 shadow-xl">
+              <div className="flex items-center justify-between gap-2 text-[11.5px] font-medium text-cyan-200">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                  <span className="truncate">{aiProgress.label}</span>
+                </span>
+                <span className="font-mono-num shrink-0">{aiProgress.pct}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full bg-cyan-400 transition-all duration-150"
+                  style={{ width: `${aiProgress.pct}%` }}
+                />
               </div>
             </div>
           )}
@@ -2393,7 +2545,7 @@ export function Studio3DView({
                 </div>
               </div>
 
-              {/* 4 Generation Modes (360° Volumetric default!) */}
+              {/* 5 Generation Modes (3D Relief Emblem default!) */}
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
                   {s3d.imgModeLabel}
@@ -2401,10 +2553,11 @@ export function Studio3DView({
                 <div className="grid grid-cols-2 gap-1 rounded-lg p-1" style={{ backgroundColor: 'var(--bg-canvas)' }}>
                   {(
                     [
-                      { id: 'volumetric', label: sx.imgModeVolumetric },
-                      { id: 'relief', label: s3d.imgModeRelief },
-                      { id: 'cutout', label: s3d.imgModeCutout },
-                      { id: 'voxel', label: s3d.imgModeVoxel },
+                      { id: 'emblem', label: aiCopy.studio3dEmblemMode, full: true },
+                      { id: 'volumetric', label: aiCopy.studio3dPillowMode, full: false },
+                      { id: 'relief', label: s3d.imgModeRelief, full: false },
+                      { id: 'cutout', label: s3d.imgModeCutout, full: false },
+                      { id: 'voxel', label: s3d.imgModeVoxel, full: false },
                     ] as const
                   ).map((modeOpt) => (
                     <button
@@ -2412,8 +2565,8 @@ export function Studio3DView({
                       type="button"
                       onClick={() => handleSwitchImgMode(modeOpt.id)}
                       className={`touch-manipulation min-h-[34px] rounded-md px-1.5 text-[11px] font-semibold transition-colors ${
-                        imgMode === modeOpt.id ? 'dp-accent-soft-row' : ''
-                      }`}
+                        modeOpt.full ? 'col-span-2' : ''
+                      } ${imgMode === modeOpt.id ? 'dp-accent-soft-row' : ''}`}
                       style={{
                         color: imgMode === modeOpt.id ? 'var(--accent-text)' : 'var(--text-secondary)',
                       }}
@@ -2423,13 +2576,15 @@ export function Studio3DView({
                   ))}
                 </div>
                 <p className="text-[10.5px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
-                  {imgMode === 'volumetric'
-                    ? sx.imgModeVolumetricDesc
-                    : imgMode === 'relief'
-                      ? s3d.imgModeReliefDesc
-                      : imgMode === 'cutout'
-                        ? s3d.imgModeCutoutDesc
-                        : s3d.imgModeVoxelDesc}
+                  {imgMode === 'emblem'
+                    ? aiCopy.studio3dEmblemDesc
+                    : imgMode === 'volumetric'
+                      ? aiCopy.studio3dPillowDesc
+                      : imgMode === 'relief'
+                        ? s3d.imgModeReliefDesc
+                        : imgMode === 'cutout'
+                          ? s3d.imgModeCutoutDesc
+                          : s3d.imgModeVoxelDesc}
                 </p>
               </div>
 

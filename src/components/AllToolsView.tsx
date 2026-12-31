@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Bot,
   Box,
   Calculator,
   CheckSquare,
@@ -16,6 +17,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { SupportedLocale, Translations } from '../lib/i18nTypes';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import { getPowerCopy } from '../lib/powerLocales';
 import type { ToolModule } from '../lib/smartRouter';
 import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
@@ -38,6 +40,7 @@ export function AllToolsView({
 }: AllToolsViewProps) {
   const u = UX_LOCALES[locale];
   const pw = getPowerCopy(locale);
+  const aiCopy = AI_HUB_LOCALES[locale];
 
   const tools: {
     id: ToolModule;
@@ -51,6 +54,7 @@ export function AllToolsView({
     { id: 'photo', title: t.navPhoto, desc: u.photoSimpleHint, icon: Layers },
     { id: 'design', title: t.navDesign, desc: u.cardStudioDesc, icon: PenTool },
     { id: 'studio3d', title: STUDIO3D_LOCALES[locale].navTitle, desc: STUDIO3D_LOCALES[locale].allToolsDesc, icon: Box },
+    { id: 'ai-studio', title: aiCopy.navTitle, desc: aiCopy.allToolsDesc, icon: Bot },
     { id: 'audio', title: t.navAudio, desc: u.audioSimpleHint, icon: Mic },
     { id: 'text', title: t.navText, desc: u.textSimpleHint, icon: Sparkles },
     { id: 'workspace', title: t.navWorkspace, desc: u.cardAllDesc, icon: KanbanSquare },

@@ -15,10 +15,69 @@ export interface OpentypeTextParams {
   wireframe: boolean;
 }
 
+export const DEFAULT_VECTOR_FONT_URL =
+  'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/poppins/Poppins-Bold.ttf';
+
+const FONT_CACHE_NAME = 'droppress-vector-fonts-v1';
+let defaultFontMemoryCache: ArrayBuffer | null = null;
+
+/**
+ * Fetches and caches a compact, CORS-enabled static TrueType font (Poppins Bold, ~156 KB)
+ * in both memory and CacheStorage so Text-to-3D always renders crisp beveled opentype.js
+ * ExtrudeGeometry words even after going offline.
+ */
+export async function loadDefaultTtfFontBuffer(): Promise<ArrayBuffer> {
+  if (defaultFontMemoryCache && defaultFontMemoryCache.byteLength > 1024) {
+    return defaultFontMemoryCache.slice(0);
+  }
+
+  try {
+    if (typeof caches !== 'undefined') {
+      const cache = await caches.open(FONT_CACHE_NAME);
+      const cached = await cache.match(DEFAULT_VECTOR_FONT_URL);
+      if (cached && cached.ok) {
+        const buf = await cached.arrayBuffer();
+        if (buf.byteLength > 1024) {
+          defaultFontMemoryCache = buf;
+          return buf.slice(0);
+        }
+      }
+    }
+  } catch {
+    // ignore CacheStorage restrictions
+  }
+
+  const res = await fetch(DEFAULT_VECTOR_FONT_URL, { mode: 'cors' });
+  if (!res.ok) {
+    throw new Error(`Font download failed (HTTP ${res.status}).`);
+  }
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength < 1024) {
+    throw new Error('Downloaded font file was empty.');
+  }
+
+  defaultFontMemoryCache = buf;
+  try {
+    if (typeof caches !== 'undefined') {
+      const cache = await caches.open(FONT_CACHE_NAME);
+      await cache.put(
+        DEFAULT_VECTOR_FONT_URL,
+        new Response(buf.slice(0), {
+          headers: { 'Content-Type': 'font/ttf' },
+        })
+      );
+    }
+  } catch {
+    // ignore CacheStorage write restrictions
+  }
+
+  return buf.slice(0);
+}
+
 /**
  * Mode B — True Vector 3D Typography powered directly by opentype.js + THREE.ExtrudeGeometry.
- * Parses any local .TTF / .OTF / .WOFF font file completely offline into exact cubic/quadratic
- * Bezier THREE.Shape contours with razor-sharp curves (curveSegments: 16, bevelSegments: 5).
+ * Parses any local .TTF / .OTF / .WOFF font file into exact cubic/quadratic Bezier
+ * THREE.Shape contours with smooth bevels (depth: 0.45, bevelSegments: 4, curveSegments: 12).
  */
 export async function buildOpentypeVectorText3D(
   THREE: typeof ThreeNS,
@@ -64,13 +123,17 @@ export async function buildOpentypeVectorText3D(
     throw new Error('Could not extract vector glyph outlines from font file.');
   }
 
+  const depth = Math.max(0.06, Number.isFinite(params.depth) ? params.depth : 0.45);
+  const bevelThickness = Number.isFinite(params.bevelThickness) ? params.bevelThickness : 0.05;
+  const bevelSize = Number.isFinite(params.bevelSize) ? params.bevelSize : 0.04;
+
   const geo = new THREE.ExtrudeGeometry(shapes, {
-    depth: Math.max(0.06, params.depth),
-    bevelEnabled: params.bevelThickness > 0.002 && params.bevelSize > 0.002,
-    bevelThickness: params.bevelThickness,
-    bevelSize: params.bevelSize,
-    bevelSegments: 5,
-    curveSegments: 16,
+    depth,
+    bevelEnabled: bevelThickness > 0.002 && bevelSize > 0.002,
+    bevelThickness,
+    bevelSize,
+    bevelSegments: 4,
+    curveSegments: 12,
   });
 
   geo.center();

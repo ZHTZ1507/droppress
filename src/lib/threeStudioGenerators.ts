@@ -11,6 +11,7 @@ import {
   type Text3DFontId,
   type Text3DPresetId,
 } from './threeMeshBuilder';
+import { buildEmblemExtrudeObject } from './emblem3d';
 import {
   autoCutoutBorderFlood,
   buildVolumetricInflatedMeshArrays,
@@ -28,6 +29,10 @@ export interface Image3DBuildParams {
   wireframe: boolean;
   autoCutout?: boolean;
   microDetail?: number;
+  /** Optional normalized [0..1] neural depth map matching sourceCanvas or depthMapWidth x depthMapHeight. */
+  depthMap?: Float32Array;
+  depthMapWidth?: number;
+  depthMapHeight?: number;
 }
 
 export interface Text3DBuildParams {
@@ -190,6 +195,20 @@ export async function buildImage3DObject(
   const srcH = Math.max(1, sourceCanvas.height);
   const aspect = srcW / srcH;
 
+  if (params.mode === 'emblem') {
+    return buildEmblemExtrudeObject(THREE, sourceCanvas, {
+      resolution: params.resolution,
+      depth: Math.max(0.18, params.depth * 0.56),
+      bevelThickness: 0.045,
+      bevelSize: 0.035,
+      bevelSegments: 5,
+      curveSegments: 24,
+      alphaThreshold: Math.max(128, params.alphaThreshold),
+      autoCutout: params.autoCutout,
+      wireframe: params.wireframe,
+    });
+  }
+
   if (params.mode === 'volumetric') {
     const maxVol = Math.max(56, Math.min(180, Math.round(params.resolution)));
     const gridW = aspect >= 1 ? maxVol : Math.max(24, Math.round(maxVol * aspect));
@@ -209,13 +228,46 @@ export async function buildImage3DObject(
         ? autoCutoutBorderFlood(rawRgba, gridW, gridH, 44)
         : rawRgba;
 
+    let gridDepth: Float32Array | undefined;
+    if (params.depthMap && params.depthMap.length > 0) {
+      const dmW = params.depthMapWidth ?? srcW;
+      const dmH = params.depthMapHeight ?? srcH;
+      if (dmW === gridW && dmH === gridH && params.depthMap.length === gridW * gridH) {
+        gridDepth = params.depthMap;
+      } else if (dmW > 0 && dmH > 0) {
+        gridDepth = new Float32Array(gridW * gridH);
+        const xr = dmW > 1 ? (dmW - 1) / Math.max(1, gridW - 1) : 0;
+        const yr = dmH > 1 ? (dmH - 1) / Math.max(1, gridH - 1) : 0;
+        for (let y = 0; y < gridH; y++) {
+          const sy = y * yr;
+          const y0 = Math.floor(sy);
+          const y1 = Math.min(dmH - 1, y0 + 1);
+          const fy = sy - y0;
+          for (let x = 0; x < gridW; x++) {
+            const sx = x * xr;
+            const x0 = Math.floor(sx);
+            const x1 = Math.min(dmW - 1, x0 + 1);
+            const fx = sx - x0;
+            const v00 = params.depthMap[y0 * dmW + x0] ?? 0;
+            const v10 = params.depthMap[y0 * dmW + x1] ?? 0;
+            const v01 = params.depthMap[y1 * dmW + x0] ?? 0;
+            const v11 = params.depthMap[y1 * dmW + x1] ?? 0;
+            gridDepth[y * gridW + x] =
+              (v00 * (1 - fx) + v10 * fx) * (1 - fy) +
+              (v01 * (1 - fx) + v11 * fx) * fy;
+          }
+        }
+      }
+    }
+
     const arrays = buildVolumetricInflatedMeshArrays(rgba, gridW, gridH, {
       inflation: Math.max(0.2, params.depth * 1.05),
       microDetail: params.microDetail ?? 0.14,
-      alphaThreshold: params.alphaThreshold,
+      alphaThreshold: Math.max(128, params.alphaThreshold),
       smoothing: Math.max(1, Math.min(4, Math.round(params.smoothing + 1))),
       invert: params.invert,
       spanSize: 2.35,
+      depthMap: gridDepth,
     });
 
     const geo = meshArraysToGeometry(THREE, arrays);

@@ -1,5 +1,8 @@
-import { AlertTriangle, BookOpen, Check, Copy, Lock, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, BookOpen, Check, Copy, ImagePlus, Loader2, Lock, Sparkles, Wand2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
+import type { LocalTextAiMode } from '../lib/neuralTextAi';
+import type { OcrEngineMode } from '../lib/ocrEngine';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import { fmt, getDetectedLangDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
 import { SAMPLE_TEXT_DRAFT } from '../lib/sampleFiles';
 import { STUDIO_TRANSLATIONS } from '../lib/studioI18n';
@@ -41,17 +44,121 @@ export function TextEnhancerView({
 }: TextEnhancerViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const u = UX_LOCALES[locale];
+  const aiCopy = AI_HUB_LOCALES[locale];
   const [text, setText] = useState(
     'hey guys,  just wanted to share teh launch update!\n\nin order to hit our deadline, we basically removed all server costs and moved everything locally. The local architecture was built by the the team so users trust it immediately.'
   );
   const [findPattern, setFindPattern] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const [copied, setCopied] = useState(false);
+  const [ocrEngine, setOcrEngine] = useState<OcrEngineMode>('tesseract');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiProgress, setAiProgress] = useState<{ pct: number; label: string } | null>(null);
+  const ocrInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!initialFile) return;
     void initialFile.file.text().then((content) => setText(content)).catch(() => {});
   }, [initialFile]);
+
+  // Free lazily loaded TrOCR / Flan-T5-small tensors when leaving Text Studio
+  useEffect(() => {
+    return () => {
+      void import('../lib/ocrEngine').then((m) => m.disposeTrOcrPipeline()).catch(() => {});
+      void import('../lib/neuralTextAi').then((m) => m.disposeTextAiPipeline()).catch(() => {});
+    };
+  }, []);
+
+  const handleRunScreenshotOcr = useCallback(
+    async (imageBlob: Blob, labelName = 'screenshot') => {
+      if (aiBusy) return;
+      setAiBusy(true);
+      setAiProgress({
+        pct: 5,
+        label: ocrEngine === 'trocr' ? aiCopy.textAiCaching : aiCopy.ocrButton,
+      });
+      try {
+        const ocr = await import('../lib/ocrEngine');
+        const extracted =
+          ocrEngine === 'trocr'
+            ? await ocr.extractTextWithTrOcr(imageBlob, (p, status) =>
+                setAiProgress({ pct: Math.round(p * 100), label: status })
+              )
+            : await ocr.extractTextFromImageFile(imageBlob, (p, status) =>
+                setAiProgress({ pct: Math.round(p * 100), label: status })
+              );
+        if (!extracted) {
+          onNotify('info', `No readable text detected in ${labelName}.`);
+          return;
+        }
+        setText((prev) => (prev.trim() ? `${prev.trim()}\n\n${extracted}` : extracted));
+        onNotify('success', `Extracted text from ${labelName} locally!`);
+      } catch (err) {
+        onNotify('error', err instanceof Error ? err.message : 'Screenshot OCR failed.');
+      } finally {
+        setAiProgress(null);
+        setAiBusy(false);
+      }
+    },
+    [aiBusy, ocrEngine, onNotify]
+  );
+
+  const handleEditorPaste = useCallback(
+    (e: ClipboardEvent<HTMLTextAreaElement>) => {
+      const items = Array.from(e.clipboardData?.items ?? []);
+      const imgItem = items.find((it) => it.type.startsWith('image/'));
+      if (!imgItem) return;
+      const blob = imgItem.getAsFile();
+      if (!blob) return;
+      e.preventDefault();
+      void handleRunScreenshotOcr(blob, blob.name || 'pasted screenshot');
+    },
+    [handleRunScreenshotOcr]
+  );
+
+  const handleRunLocalAiRewrite = useCallback(
+    async (mode: LocalTextAiMode) => {
+      if (aiBusy) return;
+      if (!text.trim()) {
+        onNotify('info', 'Enter or paste text first.');
+        return;
+      }
+      setAiBusy(true);
+      setAiProgress({ pct: 5, label: aiCopy.textAiCaching });
+      try {
+        const { runLocalAiTextRewrite } = await import('../lib/neuralTextAi');
+        const out = await runLocalAiTextRewrite(text, mode, (pct, label) =>
+          setAiProgress({ pct, label })
+        );
+        if (out) {
+          const originalBytes = new Blob([text]).size;
+          setText(out);
+          onNotify(
+            'success',
+            mode === 'summarize'
+              ? aiCopy.textAiSummaryDone
+              : aiCopy.textAiPolishDone
+          );
+          if (onSaveToVault) {
+            const blob = new Blob([out], { type: 'text/plain;charset=utf-8' });
+            void onSaveToVault({
+              file: blob,
+              name: `ai-${mode}.txt`,
+              role: 'enhanced',
+              toolUsed: t.navText,
+              originalSize: originalBytes,
+            });
+          }
+        }
+      } catch (err) {
+        onNotify('error', err instanceof Error ? err.message : 'Local AI rewrite failed.');
+      } finally {
+        setAiProgress(null);
+        setAiBusy(false);
+      }
+    },
+    [aiBusy, onNotify, onSaveToVault, t.navText, text]
+  );
 
   const stats = useMemo(() => analyzeText(text), [text]);
   const detected = useMemo(() => detectTextLanguage(text), [text]);
@@ -122,7 +229,43 @@ export function TextEnhancerView({
           }}
         />
 
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <input
+            ref={ocrInputRef}
+            type="file"
+            accept="image/*,.png,.jpg,.jpeg,.webp"
+            className="sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleRunScreenshotOcr(f, f.name);
+              e.target.value = '';
+            }}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => ocrInputRef.current?.click()}
+              className="dp-surface-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-white/[0.12] px-3 text-[12.5px] font-medium disabled:opacity-50 sm:min-h-[36px]"
+            >
+              {aiBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <ImagePlus className="h-3.5 w-3.5 text-[#60A5FA]" aria-hidden="true" />
+              )}
+              {aiCopy.ocrButton}
+            </button>
+            <select
+              aria-label={aiCopy.ocrEngineLabel}
+              value={ocrEngine}
+              disabled={aiBusy}
+              onChange={(e) => setOcrEngine(e.target.value as OcrEngineMode)}
+              className="h-9 rounded-md border border-white/[0.12] bg-[#171B22] px-2 text-[11.5px] text-[#CBD2DC]"
+            >
+              <option value="tesseract">{aiCopy.ocrFastOpt}</option>
+              <option value="trocr">{aiCopy.ocrAiOpt}</option>
+            </select>
+          </div>
           <button
             type="button"
             onClick={handleCopy}
@@ -132,6 +275,24 @@ export function TextEnhancerView({
             {copied ? t.copied : t.copy}
           </button>
         </div>
+
+        {aiProgress && (
+          <div className="flex flex-col gap-1.5 rounded-xl border border-cyan-400/35 bg-[#0F172A]/90 px-4 py-2.5">
+            <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-cyan-200">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                <span className="truncate">{aiProgress.label}</span>
+              </span>
+              <span className="font-mono-num shrink-0">{aiProgress.pct}%</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full bg-cyan-400 transition-all duration-150"
+                style={{ width: `${aiProgress.pct}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Unboxed inline live metrics + Flesch Readability */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-[#98A2B3]">
@@ -161,8 +322,9 @@ export function TextEnhancerView({
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={handleEditorPaste}
           rows={9}
-          placeholder={t.textPlaceholder}
+          placeholder={`${t.textPlaceholder} ${aiCopy.ocrHintSuffix}`}
           className="w-full resize-y rounded-xl border border-white/[0.1] bg-[#12151A] p-4 text-[14.5px] leading-relaxed text-[#EEF0F4] placeholder-[#5B6474] focus:border-[#3B82F6] focus:outline-none"
         />
 
@@ -252,6 +414,31 @@ export function TextEnhancerView({
                 {label}
               </button>
             ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.08] pt-3">
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#93C5FD]">
+              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {aiCopy.textAiLabel}
+            </span>
+            <button
+              type="button"
+              disabled={aiBusy || !text.trim()}
+              onClick={() => void handleRunLocalAiRewrite('summarize')}
+              className="dp-accent-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3.5 text-[12px] font-semibold disabled:opacity-45 sm:min-h-[34px]"
+            >
+              {aiBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
+              {aiCopy.textAiSummarize}
+            </button>
+            <button
+              type="button"
+              disabled={aiBusy || !text.trim()}
+              onClick={() => void handleRunLocalAiRewrite('polish')}
+              className="dp-surface-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-cyan-400/35 px-3.5 text-[12px] font-semibold text-[#E0F2FE] disabled:opacity-45 sm:min-h-[34px]"
+            >
+              <Wand2 className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
+              {aiCopy.textAiPolish}
+            </button>
           </div>
         </div>
 

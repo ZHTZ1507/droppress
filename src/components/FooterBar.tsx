@@ -9,6 +9,7 @@ import { formatBytes } from '../lib/format';
 import type { SupportedLocale, Translations } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
 import { POLISH_LOCALES } from '../lib/polishLocales';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import { getPowerCopy } from '../lib/powerLocales';
 import type { RetentionStats } from '../lib/retentionStats';
 
@@ -39,6 +40,7 @@ export function FooterBar({
 }: FooterBarProps) {
   const p = POLISH_LOCALES[locale];
   const pw = getPowerCopy(locale);
+  const aiCopy = AI_HUB_LOCALES[locale];
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
   const [isOnline, setIsOnline] = useState(
@@ -168,7 +170,7 @@ export function FooterBar({
           className="transition-opacity hover:opacity-100"
           style={{ color: 'var(--text-secondary)' }}
         >
-          Privacy Policy
+          {aiCopy.privacyPolicy}
         </button>
         <button
           type="button"

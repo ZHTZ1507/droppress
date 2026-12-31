@@ -19,6 +19,7 @@ import { applyBrushStroke } from '../lib/alphaMatte';
 import {
   checkAiModelCached,
   detectAiAccelDevice,
+  disposeSegmentationPipelines,
   extractSolidChromaSession,
   renderSessionToBlob,
   renderSessionToCanvas,
@@ -79,10 +80,10 @@ export function BgRemovalStudioModal({
   const [session, setSession] = useState<SegmentationSession | null>(null);
   const [alphaVersion, setAlphaVersion] = useState(0);
 
-  // Edge refinement sliders
-  const [featherPx, setFeatherPx] = useState(0.75);
-  const [chokePx, setChokePx] = useState(0);
-  const [decontaminate, setDecontaminate] = useState(0.55);
+  // Edge refinement sliders (default 1px inward choke + 1.2px feather removes halos)
+  const [featherPx, setFeatherPx] = useState(1.2);
+  const [chokePx, setChokePx] = useState(-1);
+  const [decontaminate, setDecontaminate] = useState(0.6);
 
   // Brush controls
   const [brushTool, setBrushTool] = useState<BrushTool>('view');
@@ -149,6 +150,14 @@ export function BgRemovalStudioModal({
     void checkAiModelCached(model).then(setCached);
   }, [file, model]);
 
+  // Free WebGPU/WASM segmentation model memory when the Studio closes
+  useEffect(() => {
+    if (!file) return;
+    return () => {
+      void disposeSegmentationPipelines();
+    };
+  }, [file]);
+
   const currentBackdrop: StudioBackdropOptions = {
     type: bgType,
     solidHex,
@@ -210,7 +219,7 @@ export function BgRemovalStudioModal({
     setBusy(true);
     setProgress({
       pct: 5,
-      label: cached ? sp.studioCached : sp.studioFirstTime,
+      label: cached ? sp.studioCached : 'Caching AI Cutout Model locally...',
     });
     try {
       const next = await runNeuralSegmentationSession(file, {
@@ -592,7 +601,7 @@ export function BgRemovalStudioModal({
                   type="range"
                   min={0}
                   max={5}
-                  step={0.25}
+                  step={0.1}
                   value={featherPx}
                   onChange={(e) => setFeatherPx(Number(e.target.value))}
                   className="dp-slider"
@@ -606,8 +615,8 @@ export function BgRemovalStudioModal({
                 </div>
                 <input
                   type="range"
-                  min={-4}
-                  max={4}
+                  min={-5}
+                  max={5}
                   step={1}
                   value={chokePx}
                   onChange={(e) => setChokePx(Number(e.target.value))}
@@ -880,7 +889,7 @@ export function BgRemovalStudioModal({
                 )}
 
                 <div className="flex items-center justify-between text-[11.5px]">
-                  <label className="flex flex-1 cursor-pointer items-center justify-between pr-2">
+                  <label className={`flex flex-1 cursor-pointer items-center justify-between ${rimGlow ? 'pr-2' : ''}`}>
                     <span>{sp.studioRimGlow}</span>
                     <input
                       type="checkbox"

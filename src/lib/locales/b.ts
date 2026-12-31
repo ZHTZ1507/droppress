@@ -953,7 +953,7 @@ export const LOCALE_KO: Translations = {
 export const LOCALE_FR: Translations = {
   navMedia: 'Studio Média',
   navPhoto: 'Photo & Pack',
-  navDesign: 'Design & UI',
+  navDesign: 'Design & Création',
   navWorkspace: 'Notes & Kanban',
   navAudio: 'Audio & Résumé',
   navMath: 'Maths & Devises',
@@ -1428,7 +1428,7 @@ export const LOCALE_FR: Translations = {
 export const LOCALE_DE: Translations = {
   navMedia: 'Medien-Studio',
   navPhoto: 'Foto & Paket',
-  navDesign: 'Design & UI',
+  navDesign: 'Design & Grafik',
   navWorkspace: 'Notizen & Kanban',
   navAudio: 'Audio & Notizen',
   navMath: 'Mathe & Kurse',

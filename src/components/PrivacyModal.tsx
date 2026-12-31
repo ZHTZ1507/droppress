@@ -9,10 +9,13 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import { DROPPRESS_REPO_URL } from '../lib/appLinks';
+import type { SupportedLocale } from '../lib/i18nTypes';
 
 interface PrivacyModalProps {
   isOpen: boolean;
+  locale: SupportedLocale;
   vaultCount: number;
   onClose: () => void;
   onClearAllLocalData: () => Promise<void>;
@@ -20,10 +23,12 @@ interface PrivacyModalProps {
 
 export function PrivacyModal({
   isOpen,
+  locale,
   vaultCount,
   onClose,
   onClearAllLocalData,
 }: PrivacyModalProps) {
+  const c = AI_HUB_LOCALES[locale];
   const [clearing, setClearing] = useState(false);
   const [cleared, setCleared] = useState(false);
 
@@ -74,10 +79,10 @@ export function PrivacyModal({
                 className="font-display text-[17px] font-bold"
                 style={{ color: 'var(--text-primary)' }}
               >
-                Privacy Policy
+                {c.privacyPolicy}
               </h2>
               <p className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
-                Local-first by design · Zero cloud uploads
+                {c.privacySubtitle}
               </p>
             </div>
           </div>
@@ -85,7 +90,7 @@ export function PrivacyModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Privacy Policy"
+            aria-label={c.privacyCloseAria}
             className="dp-hover-row touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-lg"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -102,12 +107,10 @@ export function PrivacyModal({
           >
             <h3 className="flex items-center gap-2 font-semibold" style={{ color: 'var(--text-primary)' }}>
               <ShieldCheck className="h-4 w-4 text-[#4ADE80]" aria-hidden="true" />
-              1. 100% Client-Side Zero-Upload Processing
+              {c.privacySec1Title}
             </h3>
             <p className="mt-1.5" style={{ color: 'var(--text-secondary)' }}>
-              Every image, video, PDF, audio clip, 3D model, and document you drop into DropPress is
-              processed entirely inside your browser using local Web APIs (Canvas, WebGL, Web Workers,
-              and WebAssembly). Your files are never uploaded to any DropPress server.
+              {c.privacySec1Body}
             </p>
           </section>
 
@@ -121,7 +124,7 @@ export function PrivacyModal({
             <div className="flex flex-wrap items-start justify-between gap-2">
               <h3 className="flex items-center gap-2 font-semibold" style={{ color: 'var(--text-primary)' }}>
                 <Database className="h-4 w-4" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
-                2. Local Device Storage (IndexedDB &amp; localStorage)
+                {c.privacySec2Title}
               </h3>
               <button
                 type="button"
@@ -134,16 +137,15 @@ export function PrivacyModal({
                 ) : (
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                {cleared ? 'Local Data Cleared' : 'Clear All Local Data'}
+                {cleared ? c.privacySec2Cleared : c.privacySec2Clear}
               </button>
             </div>
             <p className="mt-1.5" style={{ color: 'var(--text-secondary)' }}>
-              Your In-App Vault saves copies locally in your browser&apos;s{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>IndexedDB</strong> ({vaultCount}{' '}
-              item{vaultCount === 1 ? '' : 's'} currently stored). UI preferences such as theme,
-              language, and custom presets stay strictly in{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>localStorage</strong>. You can wipe
-              everything in one click above.
+              {c.privacySec2BodyPre}
+              <strong style={{ color: 'var(--text-primary)' }}>{vaultCount}</strong>
+              {c.privacySec2BodyMid}
+              <strong style={{ color: 'var(--text-primary)' }}>localStorage</strong>
+              {c.privacySec2BodyPost}
             </p>
           </section>
 
@@ -156,14 +158,10 @@ export function PrivacyModal({
           >
             <h3 className="flex items-center gap-2 font-semibold" style={{ color: 'var(--text-primary)' }}>
               <CreditCard className="h-4 w-4 text-[#A5B4FC]" aria-hidden="true" />
-              3. Optional Analytics &amp; Merchant of Record Payments
+              {c.privacySec3Title}
             </h3>
             <p className="mt-1.5" style={{ color: 'var(--text-secondary)' }}>
-              DropPress does not run third-party ad trackers or invasive cookies. If privacy-first,
-              cookieless aggregate traffic analytics are enabled on the public deployment, they never
-              inspect file names or contents. Optional paid Pro checkouts (when enabled outside Public
-              Beta) are handled externally by a Merchant of Record (e.g., Lemon Squeezy / Gumroad);
-              DropPress verifies offline licenses locally using an ECDSA P-256 public key.
+              {c.privacySec3Body}
             </p>
           </section>
 
@@ -176,11 +174,10 @@ export function PrivacyModal({
           >
             <h3 className="flex items-center gap-2 font-semibold" style={{ color: 'var(--text-primary)' }}>
               <Code2 className="h-4 w-4 text-[#67E8F9]" aria-hidden="true" />
-              4. Open-Source Inspection
+              {c.privacySec4Title}
             </h3>
             <p className="mt-1.5" style={{ color: 'var(--text-secondary)' }}>
-              You can audit the full source code, build pipeline, and security assumptions anytime on
-              GitHub:
+              {c.privacySec4Body}
             </p>
             <a
               href={DROPPRESS_REPO_URL}
@@ -204,7 +201,7 @@ export function PrivacyModal({
             onClick={onClose}
             className="dp-accent-btn touch-manipulation inline-flex min-h-[38px] items-center rounded-xl px-5 text-[13px] font-semibold"
           >
-            Done
+            {c.privacyDone}
           </button>
         </div>
       </div>

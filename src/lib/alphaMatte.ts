@@ -70,8 +70,8 @@ export function erodeOrDilateAlpha(
 }
 
 function buildGaussianKernel(radius: number): Float32Array {
-  const r = Math.max(1, Math.min(16, Math.round(radius)));
-  const sigma = Math.max(0.6, r * 0.45);
+  const r = Math.max(1, Math.min(16, Math.ceil(radius)));
+  const sigma = Math.max(0.55, radius * 0.6);
   const size = r * 2 + 1;
   const kernel = new Float32Array(size);
   let sum = 0;
@@ -99,8 +99,8 @@ export function blurAlphaGaussian(
   if (radius <= 0.1 || width <= 0 || height <= 0) {
     return new Uint8ClampedArray(alpha);
   }
-  const r = Math.max(1, Math.min(16, Math.round(radius)));
-  const kernel = buildGaussianKernel(r);
+  const r = Math.max(1, Math.min(16, Math.ceil(radius)));
+  const kernel = buildGaussianKernel(radius);
 
   const horiz = new Float32Array(width * height);
   for (let y = 0; y < height; y++) {
@@ -264,6 +264,67 @@ export function refineAlphaGuided(
 }
 
 /**
+ * Stage A — Guided Contrast Snap:
+ * Sharpens soft neural probability transitions (15 < alpha < 240) specifically along
+ * high-contrast RGB luminance edges so hair strands, logos, and product outlines lock
+ * cleanly onto real pixel boundaries without turning flat soft shadows brittle.
+ */
+export function guidedContrastSnap(
+  originalRgba: Uint8ClampedArray,
+  alpha: Uint8ClampedArray,
+  width: number,
+  height: number,
+  strength = 0.65
+): Uint8ClampedArray {
+  const n = width * height;
+  const s = Math.max(0, Math.min(1, strength));
+  if (n <= 0 || width <= 2 || height <= 2 || s <= 0.01) {
+    return new Uint8ClampedArray(alpha);
+  }
+
+  const out = new Uint8ClampedArray(n);
+  const lumAt = (x: number, y: number): number => {
+    const cx = x < 0 ? 0 : x >= width ? width - 1 : x;
+    const cy = y < 0 ? 0 : y >= height ? height - 1 : y;
+    const o = (cy * width + cx) * 4;
+    return (
+      (0.2126 * originalRgba[o] + 0.7152 * originalRgba[o + 1] + 0.0722 * originalRgba[o + 2]) / 255
+    );
+  };
+
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) {
+      const i = rowOff + x;
+      const a = alpha[i];
+      if (a <= 15 || a >= 240) {
+        out[i] = a;
+        continue;
+      }
+
+      const gx = lumAt(x + 1, y) - lumAt(x - 1, y);
+      const gy = lumAt(x, y + 1) - lumAt(x, y - 1);
+      const grad = Math.min(1, Math.hypot(gx, gy) * 2.4);
+
+      if (grad <= 0.08) {
+        out[i] = a;
+        continue;
+      }
+
+      // Smoothstep S-curve steepened proportional to local RGB edge contrast
+      const t = a / 255;
+      const snapped = t * t * (3 - 2 * t);
+      const sharpened = snapped * snapped * (3 - 2 * snapped);
+      const mix = s * grad;
+      const finalVal = t * (1 - mix) + sharpened * mix;
+      out[i] = Math.max(0, Math.min(255, Math.round(finalVal * 255)));
+    }
+  }
+
+  return out;
+}
+
+/**
  * Computes the foreground subject bounding footprint for placing realistic 3D Ground Contact Shadows.
  */
 export function computeForegroundFootprint(
@@ -327,8 +388,9 @@ export function computeForegroundFootprint(
 }
 
 /**
- * Color decontamination removes background spill/halo from semi-transparent edge pixels
- * (0.05 < alpha < 0.95) by sampling inward solid foreground pixels (3–5px inside mask, alpha >= 215).
+ * Stage C — Color decontamination removes background spill/halo from semi-transparent edge pixels
+ * (10 < alpha < 245) by sampling the nearest opaque interior pixels (alpha >= 245) within a 4px radius
+ * (falling back to alpha >= 215 when no core >= 245 pixel lies inside the window).
  */
 export function decontaminateEdges(
   rgba: Uint8ClampedArray,
@@ -347,7 +409,8 @@ export function decontaminateEdges(
   }
 
   const searchRadius = 4;
-  const solidThreshold = 215;
+  const primaryThreshold = 245;
+  const fallbackThreshold = 215;
 
   for (let y = 0; y < height; y++) {
     const rowOffset = y * width;
@@ -357,13 +420,18 @@ export function decontaminateEdges(
       const o = p * 4;
       out[o + 3] = a;
 
-      // Target semi-transparent edge pixels (~0.05 < alpha < ~0.95)
-      if (a <= 12 || a >= 242) continue;
+      // Target semi-transparent edge pixels (10 < alpha < 245)
+      if (a <= 10 || a >= 245) continue;
 
       let bestR = 0;
       let bestG = 0;
       let bestB = 0;
       let weightSum = 0;
+
+      let fbR = 0;
+      let fbG = 0;
+      let fbB = 0;
+      let fbWeight = 0;
 
       const y0 = Math.max(0, y - searchRadius);
       const y1 = Math.min(height - 1, y + searchRadius);
@@ -375,22 +443,31 @@ export function decontaminateEdges(
         for (let xx = x0; xx <= x1; xx++) {
           const np = yyOff + xx;
           const na = alpha[np];
-          if (na < solidThreshold) continue;
+          if (na < fallbackThreshold) continue;
           const dx = xx - x;
           const dy = yy - y;
           const w = (na / 255) / (1 + dx * dx + dy * dy);
           const no = np * 4;
-          bestR += rgba[no] * w;
-          bestG += rgba[no + 1] * w;
-          bestB += rgba[no + 2] * w;
-          weightSum += w;
+          if (na >= primaryThreshold) {
+            bestR += rgba[no] * w;
+            bestG += rgba[no + 1] * w;
+            bestB += rgba[no + 2] * w;
+            weightSum += w;
+          } else {
+            fbR += rgba[no] * w;
+            fbG += rgba[no + 1] * w;
+            fbB += rgba[no + 2] * w;
+            fbWeight += w;
+          }
         }
       }
 
-      if (weightSum > 0) {
-        const fgR = bestR / weightSum;
-        const fgG = bestG / weightSum;
-        const fgB = bestB / weightSum;
+      const usePrimary = weightSum > 0;
+      const finalWeight = usePrimary ? weightSum : fbWeight;
+      if (finalWeight > 0) {
+        const fgR = (usePrimary ? bestR : fbR) / finalWeight;
+        const fgG = (usePrimary ? bestG : fbG) / finalWeight;
+        const fgB = (usePrimary ? bestB : fbB) / finalWeight;
         // Stronger pull on more transparent edge pixels
         const edgeMix = Math.min(1, s * (1 - a / 255) * 1.15);
         out[o] = Math.round(rgba[o] * (1 - edgeMix) + fgR * edgeMix);
@@ -504,8 +581,8 @@ export function applyBrushStroke(
 }
 
 /**
- * Runs the complete non-destructive refinement stack (choke -> feather -> color decontamination)
- * over the original full-res RGB buffer and current alpha mask.
+ * Runs the complete 3-stage non-destructive refinement stack:
+ * Stage A: Guided Contrast Snap -> Stage B: Choke (-5..+5) -> Feather -> Stage C: Color Spill Decontamination.
  */
 export function compositeMattePipeline(
   originalRgba: Uint8ClampedArray,
@@ -514,9 +591,10 @@ export function compositeMattePipeline(
   height: number,
   options: AlphaRefinementOptions
 ): Uint8ClampedArray {
-  let refined = baseAlpha;
-  if (Math.round(options.chokePx) !== 0) {
-    refined = erodeOrDilateAlpha(refined, width, height, options.chokePx);
+  let refined = guidedContrastSnap(originalRgba, baseAlpha, width, height, 0.65);
+  const clampedChoke = Math.max(-5, Math.min(5, Math.round(options.chokePx)));
+  if (clampedChoke !== 0) {
+    refined = erodeOrDilateAlpha(refined, width, height, clampedChoke);
   }
   if (options.featherPx > 0.1) {
     refined = blurAlphaGaussian(refined, width, height, options.featherPx);

@@ -1,4 +1,5 @@
 import {
+  Bot,
   Box,
   Calculator,
   CheckSquare,
@@ -30,6 +31,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
 import { IS_PUBLIC_BETA } from '../lib/licenseConfig';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import { getPowerCopy } from '../lib/powerLocales';
 import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
 import { STUDIO_TRANSLATIONS, getLocalizedThemeDisplay } from '../lib/studioI18n';
@@ -101,6 +103,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const pw = getPowerCopy(locale);
+  const aiCopy = AI_HUB_LOCALES[locale];
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -121,6 +124,7 @@ export function CommandPalette({
       { id: 'mode-video', group: t.cmdGroupModes, label: t.navVideo, icon: Film, action: () => onSelectTool('video') },
       { id: 'mode-design', group: t.cmdGroupModes, label: t.navDesign, icon: PenTool, action: () => onSelectTool('design') },
       { id: 'mode-studio3d', group: t.cmdGroupModes, label: STUDIO3D_LOCALES[locale].navTitle, desc: STUDIO3D_LOCALES[locale].allToolsDesc, icon: Box, action: () => onSelectTool('studio3d') },
+      { id: 'mode-ai-studio', group: t.cmdGroupModes, label: aiCopy.navTitle, desc: aiCopy.allToolsDesc, icon: Bot, action: () => onSelectTool('ai-studio') },
       { id: 'mode-workspace', group: t.cmdGroupModes, label: t.navWorkspace, icon: KanbanSquare, action: () => onSelectTool('workspace') },
       { id: 'mode-audio', group: t.cmdGroupModes, label: t.navAudio, icon: Mic, action: () => onSelectTool('audio') },
       { id: 'mode-text', group: t.cmdGroupModes, label: t.navText, icon: Sparkles, action: () => onSelectTool('text') },
@@ -245,8 +249,8 @@ export function CommandPalette({
             {
               id: 'act-privacy',
               group: t.cmdGroupActions,
-              label: 'Privacy Policy',
-              desc: 'Local-first storage, clear device data & open-source link',
+              label: aiCopy.privacyPolicy,
+              desc: aiCopy.cmdPrivacyDesc,
               icon: ShieldCheck,
               action: onOpenPrivacy,
             } satisfies CommandItem,
@@ -256,6 +260,7 @@ export function CommandPalette({
 
     return [...modes, ...themeItems, ...presetItems, ...quick];
   }, [
+    aiCopy,
     airplaneMode,
     isPro,
     locale,

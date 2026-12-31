@@ -1,6 +1,7 @@
 import { AlertTriangle, RotateCcw, RefreshCw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { loadLocalePreference, resolveLocale } from '../lib/i18n';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import { POLISH_LOCALES } from '../lib/polishLocales';
 
 interface ErrorBoundaryProps {
@@ -60,6 +61,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     const locale = resolveLocale(loadLocalePreference());
     const p = POLISH_LOCALES[locale];
+    const aiCopy = AI_HUB_LOCALES[locale];
     const isTool = this.props.variant === 'tool';
 
     return (
@@ -92,7 +94,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             style={{ color: 'var(--text-secondary, #98A2B3)' }}
           >
             {isTool
-              ? 'This tool hit an unexpected file or WebGL issue. Reload it cleanly without losing your workspace.'
+              ? aiCopy.toolCrashBody
               : p.errorSubtitle}
           </p>
 
@@ -103,7 +105,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="dp-accent-btn touch-manipulation inline-flex h-10 items-center justify-center gap-2 rounded-xl px-5 text-[13.5px] font-semibold"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              {isTool ? 'Reload Tool' : p.errorReloadBtn}
+              {isTool ? aiCopy.toolReloadBtn : p.errorReloadBtn}
             </button>
             {!isTool && (
               <button

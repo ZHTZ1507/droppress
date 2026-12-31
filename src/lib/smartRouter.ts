@@ -12,6 +12,7 @@ export type ToolModule =
   | 'code'
   | 'utils'
   | 'studio3d'
+  | 'ai-studio'
   | 'all-tools';
 
 export type RoutedFileCategory =

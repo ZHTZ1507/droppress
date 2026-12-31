@@ -12,10 +12,12 @@ import { blurHeightfieldGaussian, type MeshArrays } from './threeMeshBuilder';
 export interface VolumetricOptions {
   inflation?: number; // max half-thickness of the inflated 3D volume (default 0.62)
   microDetail?: number; // subtle luminance relief layered onto dome (default 0.14)
-  alphaThreshold?: number; // foreground alpha cutoff (default 110)
+  alphaThreshold?: number; // foreground alpha cutoff (default 128)
   smoothing?: number; // Gaussian smoothing passes (default 2)
-  invert?: boolean; // invert luminance micro-detail
+  invert?: boolean; // invert luminance / depth relief
   spanSize?: number; // max XY world extent (default 2.35)
+  /** Optional Gaussian-smoothed [0..1] neural depth map (length === width * height). */
+  depthMap?: Float32Array;
 }
 
 /**
@@ -353,10 +355,12 @@ export function buildVolumetricInflatedMeshArrays(
 ): MeshArrays {
   const inflation = Math.max(0.12, options.inflation ?? 0.62);
   const microDetail = Math.max(0, options.microDetail ?? 0.14);
-  const alphaThreshold = options.alphaThreshold ?? 100;
+  const alphaThreshold = options.alphaThreshold ?? 128;
   const smoothing = Math.max(0, Math.min(4, Math.round(options.smoothing ?? 2)));
   const invert = options.invert ?? false;
   const span = options.spanSize ?? 2.35;
+  const hasNeuralDepth =
+    Boolean(options.depthMap) && options.depthMap!.length === width * height;
 
   // Build binary foreground mask (pad 1px virtual zero-border in EDT evaluation)
   let rawMask = new Uint8Array(width * height);
@@ -405,7 +409,17 @@ export function buildVolumetricInflatedMeshArrays(
   }
   const smoothLum = blurHeightfieldGaussian(lumField, width, height, Math.max(1, smoothing));
 
-  // Combine pillow dome + smooth micro-detail
+  // Smooth input neural depth map if provided so surface has zero pixel spikes
+  const smoothedDepthMap = hasNeuralDepth
+    ? blurHeightfieldGaussian(
+        options.depthMap!,
+        width,
+        height,
+        Math.max(2, smoothing)
+      )
+    : null;
+
+  // Combine neural depth (when available) or EDT pillow dome + smooth micro-detail
   const rawZ = new Float32Array(width * height);
   for (let i = 0; i < width * height; i++) {
     if (!mask[i]) {
@@ -416,7 +430,17 @@ export function buildVolumetricInflatedMeshArrays(
     const pillow = Math.pow(Math.max(0, 1 - Math.pow(1 - normD, 2)), 0.56);
     const detailFade = Math.min(1, normD * 2.4);
     const detail = (smoothLum[i] - 0.35) * microDetail * detailFade;
-    rawZ[i] = Math.max(0.015, pillow * inflation + detail);
+    if (smoothedDepthMap) {
+      let dVal = smoothedDepthMap[i];
+      if (invert) dVal = 1 - dVal;
+      dVal = Math.max(0.05, Math.min(1, dVal));
+      // Smooth rim taper keeps the silhouette watertight at z = 0 while preserving AI 3D depth
+      const rimTaper = Math.pow(Math.min(1, normD * 3.0), 0.55);
+      const neuralH = (0.28 * pillow + 0.72 * dVal) * rimTaper;
+      rawZ[i] = Math.max(0.02, neuralH * inflation + detail * 0.45);
+    } else {
+      rawZ[i] = Math.max(0.015, pillow * inflation + detail);
+    }
   }
 
   // Separable Gaussian smoothing on depth heightfield while pinning seam perimeter at z = 0

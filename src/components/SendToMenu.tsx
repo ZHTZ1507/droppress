@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Bot,
   Box,
   ChevronDown,
   Code2,
@@ -35,6 +36,7 @@ const TOOL_ICON: Record<ToolModule, typeof ImageIcon> = {
   photo: Layers,
   design: PenTool,
   studio3d: Box,
+  'ai-studio': Bot,
   pdf: FileText,
   video: Film,
   audio: Mic,

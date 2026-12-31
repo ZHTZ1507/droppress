@@ -1,4 +1,5 @@
 import {
+  Bot,
   Box,
   FileText,
   Film,
@@ -7,6 +8,7 @@ import {
   Layers,
   PenTool,
 } from 'lucide-react';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import type { SupportedLocale, Translations } from '../lib/i18nTypes';
 import type { ToolModule } from '../lib/smartRouter';
 import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
@@ -28,12 +30,14 @@ const CORE_MODULE_IDS: ReadonlySet<ToolModule> = new Set([
   'photo',
   'design',
   'studio3d',
+  'ai-studio',
   'all-tools',
 ]);
 
 export function Sidebar({ activeTool, locale, t, onSelectTool }: SidebarProps) {
   const u = UX_LOCALES[locale];
   const s3d = STUDIO3D_LOCALES[locale];
+  const aiCopy = AI_HUB_LOCALES[locale];
 
   // Clean, spacious core navigation rail (secondary tools live under All Tools & Ctrl+K)
   const desktopNavItems: { id: ToolModule; label: string; icon: typeof Home }[] = [
@@ -43,6 +47,7 @@ export function Sidebar({ activeTool, locale, t, onSelectTool }: SidebarProps) {
     { id: 'photo', label: t.navPhoto, icon: Layers },
     { id: 'design', label: t.navDesign, icon: PenTool },
     { id: 'studio3d', label: s3d.navTitle, icon: Box },
+    { id: 'ai-studio', label: aiCopy.navTitle, icon: Bot },
     { id: 'all-tools', label: u.mobileAll, icon: Grid },
   ];
 
@@ -53,6 +58,7 @@ export function Sidebar({ activeTool, locale, t, onSelectTool }: SidebarProps) {
     { id: 'pdf', label: u.mobilePdf, icon: FileText },
     { id: 'photo', label: u.mobileStudio, icon: Layers },
     { id: 'studio3d', label: s3d.navShort, icon: Box },
+    { id: 'ai-studio', label: aiCopy.navShort, icon: Bot },
     { id: 'design', label: t.navDesign.split(' ')[0] || 'Design', icon: PenTool },
     { id: 'all-tools', label: u.mobileAll, icon: Grid },
   ];

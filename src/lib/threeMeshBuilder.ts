@@ -8,7 +8,7 @@
  * - Curved Arc cylindrical bend transform
  */
 
-export type Image3DMode = 'volumetric' | 'relief' | 'cutout' | 'voxel';
+export type Image3DMode = 'emblem' | 'volumetric' | 'relief' | 'cutout' | 'voxel';
 
 export type Text3DFontId = 'sans' | 'slab' | 'mono' | 'italic';
 export type Text3DPresetId = 'two-tone' | 'neon' | 'gold' | 'arc';
@@ -613,6 +613,16 @@ function smoothClosedLoop(pts: [number, number][], iterations = 1): [number, num
     cur = next;
   }
   return cur;
+}
+
+/**
+ * Chaikin corner-cutting smoother for closed 2D polygon contours.
+ */
+export function chaikinSmoothPoints(
+  pts: [number, number][],
+  iterations = 2
+): [number, number][] {
+  return smoothClosedLoop(pts, iterations);
 }
 
 /**

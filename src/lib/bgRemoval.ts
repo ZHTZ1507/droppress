@@ -136,12 +136,30 @@ async function decodeToFullRgba(file: File | Blob): Promise<{
   }
 }
 
-type SegmenterFn = (
+type SegmenterFn = ((
   input: unknown,
   options?: Record<string, unknown>
-) => Promise<unknown>;
+) => Promise<unknown>) & { dispose?: () => Promise<void> | void };
 
 const pipelineCache = new Map<string, Promise<SegmenterFn>>();
+
+/**
+ * Disposes all cached segmentation pipelines to free WebGPU / WASM memory on mobile.
+ */
+export async function disposeSegmentationPipelines(): Promise<void> {
+  const entries = Array.from(pipelineCache.values());
+  pipelineCache.clear();
+  for (const pending of entries) {
+    try {
+      const pipe = await pending;
+      if (pipe && typeof pipe.dispose === 'function') {
+        await pipe.dispose();
+      }
+    } catch {
+      // ignore disposal errors on partially loaded pipelines
+    }
+  }
+}
 
 async function getOrCreateSegmenter(
   modelId: AiMattingModel,
@@ -190,7 +208,7 @@ async function getOrCreateSegmenter(
               pct,
               cached
                 ? 'Loading cached AI weights…'
-                : 'Downloading AI Model (1st time only)…'
+                : 'Caching AI Cutout Model locally...'
             );
           } else if (info.status === 'ready') {
             onProgress(88, `Running ${modelId} (${device === 'webgpu' ? 'WebGPU' : 'WASM SIMD'})…`);
@@ -270,6 +288,59 @@ function extractMaskFromPipelineOutput(output: unknown): {
   }
 
   return { data: out, width: maskImg.width, height: maskImg.height };
+}
+
+/**
+ * Upscales a soft neural grayscale alpha mask (0..255) to the exact original photo
+ * dimensions using high-quality offscreen canvas interpolation.
+ */
+function upscaleMaskWithHighQualityCanvas(
+  maskData: Uint8ClampedArray,
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number
+): Uint8ClampedArray {
+  if (srcW === dstW && srcH === dstH) {
+    return new Uint8ClampedArray(maskData);
+  }
+  try {
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = srcW;
+    srcCanvas.height = srcH;
+    const sCtx = srcCanvas.getContext('2d');
+    if (sCtx) {
+      const rgba = new Uint8ClampedArray(srcW * srcH * 4);
+      for (let i = 0; i < srcW * srcH; i++) {
+        const a = maskData[i];
+        const o = i * 4;
+        rgba[o] = a;
+        rgba[o + 1] = a;
+        rgba[o + 2] = a;
+        rgba[o + 3] = 255;
+      }
+      sCtx.putImageData(new ImageData(rgba, srcW, srcH), 0, 0);
+
+      const dstCanvas = document.createElement('canvas');
+      dstCanvas.width = dstW;
+      dstCanvas.height = dstH;
+      const dCtx = dstCanvas.getContext('2d', { willReadFrequently: true });
+      if (dCtx) {
+        dCtx.imageSmoothingEnabled = true;
+        dCtx.imageSmoothingQuality = 'high';
+        dCtx.drawImage(srcCanvas, 0, 0, dstW, dstH);
+        const outRgba = dCtx.getImageData(0, 0, dstW, dstH).data;
+        const out = new Uint8ClampedArray(dstW * dstH);
+        for (let i = 0; i < dstW * dstH; i++) {
+          out[i] = outRgba[i * 4];
+        }
+        return out;
+      }
+    }
+  } catch {
+    // fallback to pure bilinear upscaling
+  }
+  return upscaleAlphaBilinear(maskData, srcW, srcH, dstW, dstH);
 }
 
 /**
@@ -401,7 +472,7 @@ export async function runNeuralSegmentationSession(
     6,
     cached
       ? `Cached Offline · Initializing ${device === 'gpu' ? 'WebGPU' : 'WASM SIMD'}…`
-      : 'Downloading AI Model (1st time only)…'
+      : 'Caching AI Cutout Model locally...'
   );
 
   const { width: origW, height: origH, rgba: originalRgba } = await decodeToFullRgba(file);
@@ -467,7 +538,7 @@ export async function runNeuralSegmentationSession(
   options.onProgress?.(94, 'Running full-resolution guided edge matting…');
 
   const rawMask = extractMaskFromPipelineOutput(output);
-  const upscaledAlpha = upscaleAlphaBilinear(
+  const upscaledAlpha = upscaleMaskWithHighQualityCanvas(
     rawMask.data,
     rawMask.width,
     rawMask.height,
@@ -562,7 +633,7 @@ export function renderSessionToCanvas(
     ctx.drawImage(img, dx, dy, drawW, drawH);
   }
 
-  // 2. Refined cutout foreground canvas
+  // 2. Refined cutout foreground canvas composited with high-quality destination-in masking
   const refined =
     precomputedRgba ?? compositeMattePipeline(originalRgba, workingAlpha, width, height, refinement);
   const fgCanvas = document.createElement('canvas');
@@ -570,7 +641,33 @@ export function renderSessionToCanvas(
   fgCanvas.height = height;
   const fgCtx = fgCanvas.getContext('2d');
   if (fgCtx) {
-    fgCtx.putImageData(new ImageData(new Uint8ClampedArray(refined), width, height), 0, 0);
+    // Draw decontaminated RGB layer fully opaque first, then mask cleanly via destination-in
+    const rgbOnly = new Uint8ClampedArray(refined);
+    const maskRgba = new Uint8ClampedArray(refined.length);
+    for (let i = 0; i < width * height; i++) {
+      const o = i * 4;
+      const a = refined[o + 3];
+      rgbOnly[o + 3] = 255;
+      maskRgba[o] = 255;
+      maskRgba[o + 1] = 255;
+      maskRgba[o + 2] = 255;
+      maskRgba[o + 3] = a;
+    }
+    fgCtx.putImageData(new ImageData(rgbOnly, width, height), 0, 0);
+
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = width;
+    maskCanvas.height = height;
+    const maskCtx = maskCanvas.getContext('2d');
+    if (maskCtx) {
+      maskCtx.putImageData(new ImageData(maskRgba, width, height), 0, 0);
+      fgCtx.save();
+      fgCtx.globalCompositeOperation = 'destination-in';
+      fgCtx.imageSmoothingEnabled = true;
+      fgCtx.imageSmoothingQuality = 'high';
+      fgCtx.drawImage(maskCanvas, 0, 0, width, height);
+      fgCtx.restore();
+    }
   }
 
   // 3. Optional 3D Ground Contact Shadow right beneath subject footprint
@@ -655,7 +752,7 @@ export async function removeBackgroundWithAI(
   const blob = await renderSessionToBlob(
     session,
     session.baseAlpha,
-    { chokePx: 0, featherPx: 0.75, decontaminate: 0.55 },
+    { chokePx: -1, featherPx: 1.2, decontaminate: 0.6 },
     { type: 'transparent' },
     'image/png'
   );

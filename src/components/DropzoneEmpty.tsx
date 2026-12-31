@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Bot,
   Box,
   Calculator,
   CheckSquare,
@@ -30,6 +31,7 @@ import { getPowerCopy } from '../lib/powerLocales';
 import type { RetentionStats } from '../lib/retentionStats';
 import { QUICK_RECIPES, type QuickRecipe } from '../lib/shareCard';
 import type { ToolModule } from '../lib/smartRouter';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import { STUDIO3D_LOCALES } from '../lib/studio3dLocales';
 import { UX_LOCALES } from '../lib/uxLocales';
 import type { VaultRecord } from '../lib/vaultModel';
@@ -131,6 +133,7 @@ export function DropzoneEmpty({
     video: { label: t.navVideo, icon: Film },
     design: { label: t.navDesign, icon: PenTool },
     studio3d: { label: STUDIO3D_LOCALES[locale].navTitle, icon: Box },
+    'ai-studio': { label: AI_HUB_LOCALES[locale].navTitle, icon: Bot },
     workspace: { label: t.navWorkspace, icon: KanbanSquare },
     audio: { label: t.navAudio, icon: Mic },
     text: { label: t.navText, icon: Sparkles },

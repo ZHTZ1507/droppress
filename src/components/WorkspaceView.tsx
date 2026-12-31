@@ -138,21 +138,6 @@ const DEFAULT_TASKS: DailyTask[] = [
   { id: 't-2', title: 'Export Kanban JSON snapshot', done: false },
 ];
 
-const KANBAN_COLS: { id: KanbanColumnId; label: string }[] = [
-  { id: 'backlog', label: 'Backlog' },
-  { id: 'in_progress', label: 'In Progress' },
-  { id: 'review', label: 'Review' },
-  { id: 'done', label: 'Done' },
-];
-
-const SLASH_COMMANDS = [
-  { cmd: '/heading', label: 'Section Heading', insert: '\n## New Heading\n' },
-  { cmd: '/todo', label: 'To-Do Checkbox', insert: '\n- [ ] Action item\n' },
-  { cmd: '/callout', label: 'Callout Quote', insert: '\n> Key highlight note\n' },
-  { cmd: '/code', label: 'Code Block', insert: '\n```\n// snippet\n```\n' },
-  { cmd: '/divider', label: 'Horizontal Divider', insert: '\n---\n' },
-] as const;
-
 export function WorkspaceView({ locale = 'en', onNotify }: WorkspaceViewProps) {
   const s = STUDIO_TRANSLATIONS[locale];
   const t = TRANSLATIONS[locale];

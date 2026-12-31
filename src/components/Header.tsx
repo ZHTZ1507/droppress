@@ -20,6 +20,7 @@ import {
   type Translations,
 } from '../lib/i18n';
 import { POLISH_LOCALES } from '../lib/polishLocales';
+import { AI_HUB_LOCALES } from '../lib/aiHubLocales';
 import { getPowerCopy } from '../lib/powerLocales';
 import type { ThemeId } from '../lib/themes';
 import { VAULT_LOCALES } from '../lib/vaultLocales';
@@ -70,6 +71,7 @@ export function Header({
   const v = VAULT_LOCALES[resolvedLocale];
   const p = POLISH_LOCALES[resolvedLocale];
   const pw = getPowerCopy(resolvedLocale);
+  const aiCopy = AI_HUB_LOCALES[resolvedLocale];
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [isOnline, setIsOnline] = useState(
@@ -144,7 +146,7 @@ export function Header({
               {isOfflineOrAirplane ? pw.trustOffline : pw.trustLocal}
             </span>
             <span className="truncate xl:hidden">
-              {isOfflineOrAirplane ? 'Offline Ready' : '0 Bytes Uploaded'}
+              {isOfflineOrAirplane ? aiCopy.headerOfflineShort : aiCopy.headerZeroBytesShort}
             </span>
             <button
               type="button"

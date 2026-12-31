@@ -26,6 +26,7 @@ import { CompareModal } from './components/CompareModal';
 import { DropzoneEmpty, type QuickStartTask } from './components/DropzoneEmpty';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FileQueue } from './components/FileQueue';
+import { FloatingAiCopilot } from './components/FloatingAiCopilot';
 import { FloatingScratchpad } from './components/FloatingScratchpad';
 import { FooterBar } from './components/FooterBar';
 import { Header } from './components/Header';
@@ -89,6 +90,7 @@ import {
   createSampleVideoFile,
 } from './lib/sampleFiles';
 import { detectLargeFiles, isShortcutsCheatSheetKey, type LargeFileReport } from './lib/fileGuardrails';
+import { AI_HUB_LOCALES } from './lib/aiHubLocales';
 import { POLISH_LOCALES } from './lib/polishLocales';
 import type { QuickRecipe } from './lib/shareCard';
 import { routeDroppedFiles } from './lib/smartRouter';
@@ -161,6 +163,9 @@ const QuickUtilsView = lazy(() =>
 );
 const Studio3DView = lazy(() =>
   import('./components/Studio3DView').then((m) => ({ default: m.Studio3DView }))
+);
+const AiStudioView = lazy(() =>
+  import('./components/AiStudioView').then((m) => ({ default: m.AiStudioView }))
 );
 
 interface ToastState {
@@ -254,6 +259,7 @@ export default function App() {
   const [airplaneMode, setAirplaneMode] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState<boolean>(() => !isSpotlightDismissed());
   const [pinnedTools, setPinnedTools] = useState<ToolModule[]>(() => loadPinnedTools());
   const [retentionStats, setRetentionStats] = useState<RetentionStats>(() => loadRetentionStats());
@@ -1310,9 +1316,16 @@ export default function App() {
         return;
       }
 
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setCopilotOpen((prev) => !prev);
+        return;
+      }
+
       if (e.key === 'Escape') {
         setCommandOpen(false);
         setScratchpadOpen(false);
+        setCopilotOpen(false);
         setTourOpen(false);
         setProModalOpen(false);
         handleClosePrivacy();
@@ -1434,6 +1447,7 @@ export default function App() {
       code: t.navCode,
       utils: t.navUtils,
       studio3d: STUDIO3D_LOCALES[resolvedLocale].navTitle,
+      'ai-studio': AI_HUB_LOCALES[resolvedLocale].navTitle,
     };
     return titles[activeTool] ?? 'DropPress';
   }, [activeTool, resolvedLocale, t, u.allToolsTitle]);
@@ -1833,6 +1847,30 @@ export default function App() {
             </ErrorBoundary>
           )}
 
+          {activeTool === 'ai-studio' && (
+            <ErrorBoundary
+              key={`ai-${toolResetKey}`}
+              variant="tool"
+              title={AI_HUB_LOCALES[resolvedLocale].navTitle}
+              onReset={() => setToolResetKey((k) => k + 1)}
+            >
+              <Suspense fallback={lazyFallback}>
+                <AiStudioView
+                  locale={resolvedLocale}
+                  activeToolContext={activeToolTitle}
+                  onNavigateTool={setActiveTool}
+                  onSendTranscriptToText={(txt) => {
+                    const file = new File([txt], 'transcript.txt', { type: 'text/plain' });
+                    setTextSeed({ file, token: Date.now() });
+                    setActiveTool('text');
+                  }}
+                  onSaveToVault={handleSaveToVault}
+                  onNotify={showToast}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+
           {activeTool === 'workspace' && (
             <Suspense fallback={lazyFallback}>
               <WorkspaceView locale={resolvedLocale} onNotify={showToast} />
@@ -1975,6 +2013,7 @@ export default function App() {
 
       <PrivacyModal
         isOpen={privacyOpen}
+        locale={resolvedLocale}
         vaultCount={vaultEntries.length}
         onClose={handleClosePrivacy}
         onClearAllLocalData={handleClearAllLocalData}
@@ -2102,6 +2141,16 @@ export default function App() {
         isOpen={scratchpadOpen}
         locale={resolvedLocale}
         onClose={() => setScratchpadOpen(false)}
+      />
+
+      <FloatingAiCopilot
+        isOpen={copilotOpen}
+        hideToggle={activeTool === 'ai-studio'}
+        locale={resolvedLocale}
+        activeToolTitle={activeToolTitle}
+        onToggle={() => setCopilotOpen((v) => !v)}
+        onNavigateTool={setActiveTool}
+        onNotify={showToast}
       />
 
       <OnboardingSpotlight
