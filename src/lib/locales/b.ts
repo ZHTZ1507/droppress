@@ -1836,7 +1836,7 @@ export const LOCALE_DE: Translations = {
   proLemonCached: 'Lemon Squeezy · Offline zwischengespeichert',
   proDeactivateHint: 'Durch Entfernen wird dieser Platz wieder frei.',
 
-  navToolbox: 'Toolbox',
+  navToolbox: 'Werkzeuge',
   toolboxTitle: 'Toolbox & Web-Verzeichnis',
   toolboxSub: 'Kuratiertes Schnellstart-Dock für tägliche Web-Tools, eigene Tool-Stacks und lokales JSON-Backup.',
   toolboxSearchPlaceholder: 'Tools, Tags oder Beschreibungen suchen…',
@@ -1845,7 +1845,7 @@ export const LOCALE_DE: Translations = {
   toolboxCatDesign: 'Design & Video',
   toolboxCatDocs: 'Notizen & Tracking',
   toolboxCatAi: 'KI & Schreiben',
-  toolboxCatOps: 'Automation & Ops',
+  toolboxCatOps: 'Automatisierung & Ops',
   toolboxCatDirectories: 'Verzeichnisse',
   toolboxPinnedHeading: 'Schnellstart-Favoriten',
   toolboxPinLimitFree: '{n} / 5 angeheftet (Gratis)',

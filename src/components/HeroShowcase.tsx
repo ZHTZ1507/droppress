@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent, type TouchEvent } from 'react';
 import type { SupportedLocale } from '../lib/i18nTypes';
+import { getLocalizedRecipes } from '../lib/recipeLocales';
 import {
   getStudioHeadphonesAssets,
   type StudioHeadphonesAssets,
@@ -361,7 +362,7 @@ export function HeroShowcase({
               <span className="truncate">{v.showcaseSamplePdf}</span>
             </span>
             <span className="font-mono-num hidden shrink-0 text-[10.5px] sm:inline" style={{ color: 'var(--text-muted)' }}>
-              3-Page PDF
+              {getLocalizedRecipes(locale).samplePdfMeta}
             </span>
           </button>
         </div>

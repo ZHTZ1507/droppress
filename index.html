@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>DropPress — Offline Video Compressor, AI Background Remover &amp; Free PDF Editor</title>
+    <title>DropPress — Free Offline Video Compressor, AI Background Remover &amp; PDF Editor</title>
     <meta
       name="description"
-      content="Free offline video compressor, AI background remover, and PDF editor that runs 100% locally in your browser. Shrink videos for Discord, remove backgrounds, and merge PDFs with zero uploads."
+      content="Compress videos under 10MB for Discord, remove image backgrounds with local AI, edit PDFs, and create 3D models — 100% free &amp; offline in your browser with zero uploads."
     />
     <meta
       name="keywords"
@@ -21,11 +21,11 @@
     <meta property="og:url" content="https://droppress.vercel.app" />
     <meta
       property="og:title"
-      content="DropPress — Offline Video Compressor, AI Background Remover &amp; Free PDF Editor"
+      content="DropPress — Free Offline Video Compressor, AI Background Remover &amp; PDF Editor"
     />
     <meta
       property="og:description"
-      content="Shrink videos under 10MB/16MB/25MB, remove photo backgrounds with local AI, compress images, and edit PDFs — 100% offline in your browser with zero uploads."
+      content="Compress videos under 10MB for Discord, remove image backgrounds with local AI, edit PDFs, and create 3D models — 100% free &amp; offline in your browser with zero uploads."
     />
     <meta property="og:image" content="https://droppress.vercel.app/pwa-512x512.png" />
 
@@ -34,11 +34,11 @@
     <meta name="twitter:url" content="https://droppress.vercel.app" />
     <meta
       name="twitter:title"
-      content="DropPress — Offline Video Compressor, AI Background Remover &amp; Free PDF Editor"
+      content="DropPress — Free Offline Video Compressor, AI Background Remover &amp; PDF Editor"
     />
     <meta
       name="twitter:description"
-      content="100% local offline video compressor, AI background remover, and free PDF editor. Fast, private, zero cloud uploads."
+      content="Compress videos under 10MB for Discord, remove image backgrounds with local AI, edit PDFs, and create 3D models — 100% free &amp; offline in your browser with zero uploads."
     />
     <meta name="twitter:image" content="https://droppress.vercel.app/pwa-512x512.png" />
 
@@ -49,26 +49,37 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="DropPress" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="https://droppress.vercel.app/favicon-192x192.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
     <!-- Schema.org Structured Data -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "DropPress",
-        "url": "https://droppress.vercel.app",
-        "applicationCategory": "MultimediaApplication",
-        "operatingSystem": "All",
-        "browserRequirements": "Requires JavaScript and modern browser APIs",
-        "description": "Free offline video compressor, AI background remover, image optimizer, and PDF editor running 100% locally in your browser with zero uploads.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "DropPress",
+            "alternateName": "DropPress Studio",
+            "url": "https://droppress.vercel.app/"
+          },
+          {
+            "@type": "WebApplication",
+            "name": "DropPress",
+            "url": "https://droppress.vercel.app/",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "All",
+            "browserRequirements": "Requires JavaScript and modern browser APIs",
+            "description": "Compress videos under 10MB for Discord, remove image backgrounds with local AI, edit PDFs, and create 3D models — 100% free & offline in your browser with zero uploads.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
       }
     </script>
 
@@ -78,6 +89,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script defer src="/_vercel/insights/script.js"></script>
   </head>
   <body class="bg-[#0B0D10] text-[#E6E9EE] antialiased selection:bg-[#3B82F6]/30 selection:text-white">
     <div id="root"></div>

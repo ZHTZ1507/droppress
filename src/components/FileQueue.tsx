@@ -8,6 +8,7 @@ import {
   FileImage,
   FileText,
   Film,
+  FolderArchive,
   GripVertical,
   Plus,
   Share2,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { copyTextSafely } from '../lib/appLinks';
+import { getEngineCopy } from '../lib/batchPool';
 import { computeSavings, formatBytes, formatDuration } from '../lib/format';
 import { getKindDisplayLabel, type SupportedLocale, type Translations } from '../lib/i18n';
 import {
@@ -46,6 +48,8 @@ interface FileQueueProps {
   onOpenStudio?: (tool: 'photo' | 'design' | 'pdf') => void;
   onSendTo?: (targetTool: ToolModule, payloadFile: File, action: 'route' | 'ocr-text') => void;
   onNotify?: (tone: 'info' | 'success' | 'error', message: string) => void;
+  batchProgress?: { current: number; total: number } | null;
+  onExportZip?: () => void;
 }
 
 export function FileQueue({
@@ -65,9 +69,12 @@ export function FileQueue({
   onOpenStudio,
   onSendTo,
   onNotify,
+  batchProgress = null,
+  onExportZip,
 }: FileQueueProps) {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
+  const engineCopy = getEngineCopy(locale);
 
   const completed = items.filter((item) => item.status === 'done' && item.output);
   const totalOrigCompleted = completed.reduce((acc, item) => acc + item.file.size, 0);
@@ -112,9 +119,27 @@ export function FileQueue({
               </span>
             </>
           )}
+          {batchProgress && batchProgress.total > 0 && (
+            <>
+              <span className="text-[#4E5666]" aria-hidden="true">·</span>
+              <span className="font-mono-num font-medium text-[#93C5FD]">
+                {engineCopy.processingOf(batchProgress.current, batchProgress.total)}
+              </span>
+            </>
+          )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {completed.length >= 3 && onExportZip && (
+            <button
+              type="button"
+              onClick={onExportZip}
+              className="dp-accent-btn inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[12px] font-semibold transition-colors"
+            >
+              <FolderArchive className="h-3.5 w-3.5" aria-hidden="true" />
+              {engineCopy.downloadAllZip(completed.length)}
+            </button>
+          )}
           <button
             type="button"
             onClick={onAddMore}

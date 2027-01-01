@@ -2,10 +2,12 @@
  * Auto-updating Service Worker registration helper.
  * Detects waiting updates when a new build deploys and exposes a safe
  * one-click activation flow via SKIP_WAITING + controllerchange reload.
+ * Also fires `onOfflineReady` once on initial install for non-intrusive offline feedback.
  */
 
 export interface SwUpdateCallbacks {
   onUpdateAvailable: (registration: ServiceWorkerRegistration) => void;
+  onOfflineReady?: () => void;
 }
 
 const UPDATE_POLL_INTERVAL_MS = 30 * 60 * 1000;
@@ -50,6 +52,7 @@ export function registerAppServiceWorker(callbacks: SwUpdateCallbacks): () => vo
 
   const register = async () => {
     try {
+      const hadController = Boolean(navigator.serviceWorker.controller);
       const reg = await navigator.serviceWorker.register('/sw.js', {
         updateViaCache: 'none',
       });
@@ -64,8 +67,12 @@ export function registerAppServiceWorker(callbacks: SwUpdateCallbacks): () => vo
         const installing = reg.installing;
         if (!installing) return;
         installing.addEventListener('statechange', () => {
-          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-            notifyIfWaiting(reg);
+          if (installing.state === 'installed') {
+            if (navigator.serviceWorker.controller) {
+              notifyIfWaiting(reg);
+            } else if (!hadController && !disposed) {
+              callbacks.onOfflineReady?.();
+            }
           }
         });
       });

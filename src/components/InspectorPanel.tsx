@@ -14,7 +14,9 @@ import {
   Sparkles,
   Square,
 } from 'lucide-react';
+import { useState } from 'react';
 import { copyTextSafely } from '../lib/appLinks';
+import { getEngineCopy, IMAGE_TARGET_PRESETS, parseCustomTargetMb } from '../lib/batchPool';
 import { calculateTwoPassBitrate } from '../lib/bitrateMath';
 import { formatBytes } from '../lib/format';
 import { fmt, getPresetDisplay, type SupportedLocale, type Translations } from '../lib/i18n';
@@ -180,6 +182,9 @@ export function InspectorPanel({
         : u.downloadResult;
 
   const freePdfBlocked = !isPro && activeTab === 'pdf' && pdfSettings.mode === 'merge' && pdfCount > 3;
+  const engineCopy = getEngineCopy(locale);
+  const [customTargetValue, setCustomTargetValue] = useState('');
+  const [customTargetUnit, setCustomTargetUnit] = useState<'kb' | 'mb'>('mb');
 
   return (
     <aside
@@ -394,6 +399,112 @@ export function InspectorPanel({
                   }
                   className="dp-slider"
                 />
+              </div>
+            )}
+
+            {/* Control 2b: Target-Size Auto-Compression Presets */}
+            {imageSettings.format !== 'image/png' && imageSettings.format !== 'image/x-icon' && (
+              <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0B0D10]/70 p-3">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-medium text-[#98A2B3]">{engineCopy.targetPresetsTitle}</span>
+                  {imageSettings.targetSizeMb !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomTargetValue('');
+                        onImageSettingsChange({ targetSizeMb: null });
+                      }}
+                      className="text-[11px] font-medium text-[#60A5FA] hover:text-[#93C5FD]"
+                    >
+                      {engineCopy.customTargetClear}
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {IMAGE_TARGET_PRESETS.map((preset) => {
+                    const active =
+                      imageSettings.targetSizeMb !== null &&
+                      Math.abs(imageSettings.targetSizeMb - preset.targetMb) < 0.05;
+                    const label =
+                      preset.id === 'discord'
+                        ? engineCopy.presetDiscord
+                        : preset.id === 'email'
+                          ? engineCopy.presetEmail
+                          : engineCopy.presetWebHero;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          if (!isPro) {
+                            onOpenProModal();
+                            return;
+                          }
+                          setCustomTargetValue(
+                            preset.targetMb < 1
+                              ? String(Math.round(preset.targetMb * 1024))
+                              : String(preset.targetMb)
+                          );
+                          setCustomTargetUnit(preset.targetMb < 1 ? 'kb' : 'mb');
+                          onImageSettingsChange({ targetSizeMb: preset.targetMb });
+                        }}
+                        className={`flex min-h-[42px] min-w-0 flex-col items-start justify-center rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
+                          active
+                            ? 'border-[#3B82F6]/65 bg-[#3B82F6]/15 text-[#EEF0F4]'
+                            : 'border-white/[0.08] bg-[#14181F] text-[#CBD2DC] hover:border-white/[0.2]'
+                        }`}
+                      >
+                        <span className="w-full truncate text-[11.5px] font-medium leading-tight">{label}</span>
+                        <span className="font-mono-num text-[10px] text-[#93C5FD]">{preset.sizeLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <input
+                    type="number"
+                    min={20}
+                    max={200}
+                    step={1}
+                    aria-label={engineCopy.customTargetLabel}
+                    placeholder={engineCopy.customTargetLabel}
+                    value={customTargetValue}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setCustomTargetValue(next);
+                      if (!isPro && next.trim()) {
+                        onOpenProModal();
+                        return;
+                      }
+                      onImageSettingsChange({
+                        targetSizeMb: parseCustomTargetMb(next, customTargetUnit),
+                      });
+                    }}
+                    className="font-mono-num min-h-[36px] flex-1 rounded-md border border-white/[0.1] bg-[#14181F] px-2.5 text-[16px] text-[#EEF0F4] placeholder-[#5B6474] focus:border-[#3B82F6] focus:outline-none sm:min-h-[32px] sm:text-[12px]"
+                  />
+                  <div className="flex shrink-0 overflow-hidden rounded-md border border-white/[0.1] bg-[#14181F]">
+                    {(['kb', 'mb'] as const).map((unit) => (
+                      <button
+                        key={unit}
+                        type="button"
+                        onClick={() => {
+                          setCustomTargetUnit(unit);
+                          const converted = parseCustomTargetMb(customTargetValue, unit);
+                          if (converted !== null) {
+                            onImageSettingsChange({ targetSizeMb: converted });
+                          }
+                        }}
+                        className={`h-8 px-2 font-mono-num text-[11px] font-medium ${
+                          customTargetUnit === unit
+                            ? 'bg-[#3B82F6]/25 text-[#93C5FD]'
+                            : 'text-[#7D8798] hover:text-[#CBD2DC]'
+                        }`}
+                      >
+                        {unit === 'kb' ? engineCopy.unitKb : engineCopy.unitMb}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 

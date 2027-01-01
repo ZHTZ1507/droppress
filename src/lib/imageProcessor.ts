@@ -2,7 +2,7 @@ import { getExtensionForMime, swapExtension } from './format';
 import { convertImageFileToIco } from './icoEncoder';
 import { applyUnsharpMask, formatAutoRenameTemplate, resampleLanczos3 } from './imageUpscaler';
 import type { ImageOutputFormat, ImageSettings, ProcessedOutput, WatermarkCornerPos } from './types';
-import { runWorkerImageEncode } from './workerClient';
+import { runWorkerImageEncode, runWorkerImageTargetEncode } from './workerClient';
 
 let cachedAvifSupport: boolean | null = null;
 
@@ -316,9 +316,26 @@ export async function processImageFile(
     let finalBlob: Blob | null = null;
     const baseQuality = Math.min(1, Math.max(0.1, settings.quality / 100));
 
-    // Fast Web Worker path for pure resize/re-encode without target-MB binary search or watermark/Lanczos
-    if (!targetBytes && !usedLanczos && !settings.watermarkText?.trim() && effectiveFormat !== 'image/jpeg') {
-      finalBlob = await runWorkerImageEncode(file, outW, outH, effectiveFormat, baseQuality);
+    // Fast Web Worker path for pure resize/re-encode (including JPEG) and target-MB binary search
+    if (!usedLanczos && !settings.watermarkText?.trim()) {
+      if (targetBytes && effectiveFormat !== 'image/png') {
+        const workerRes = await runWorkerImageTargetEncode(
+          file,
+          decoded.width,
+          decoded.height,
+          scale,
+          effectiveFormat,
+          baseQuality,
+          targetBytes
+        );
+        if (workerRes) {
+          finalBlob = workerRes.blob;
+          outW = workerRes.width;
+          outH = workerRes.height;
+        }
+      } else if (!targetBytes) {
+        finalBlob = await runWorkerImageEncode(file, outW, outH, effectiveFormat, baseQuality);
+      }
     }
 
     if (!finalBlob) {

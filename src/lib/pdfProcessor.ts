@@ -2,7 +2,7 @@ import type { PDFDocument } from 'pdf-lib';
 import { swapExtension } from './format';
 import { parsePageRange } from './pdfRange';
 import type { PdfSettings, ProcessedOutput } from './types';
-import { runWorkerPdfMerge } from './workerClient';
+import { runWorkerPdfBurstZip, runWorkerPdfMerge, runWorkerPdfOptimize } from './workerClient';
 
 function scrubPdfMetadata(doc: PDFDocument): void {
   doc.setTitle('');
@@ -32,8 +32,63 @@ export async function optimizeSinglePdf(
   const started = performance.now();
   onProgress?.(15);
 
-  const { PDFDocument: PdfDoc } = await import('pdf-lib');
   const bytes = await file.arrayBuffer();
+  onProgress?.(32);
+
+  // Off-main-thread Web Worker fast path for optimize, split-range, and burst-zip
+  if (settings.mode === 'split-range') {
+    const workerRes = await runWorkerPdfOptimize(bytes.slice(0), settings.stripMetadata, settings.splitRange);
+    if (workerRes) {
+      const total = workerRes.pageCount ?? 0;
+      const count = workerRes.extractedCount ?? 0;
+      onProgress?.(100);
+      return {
+        blob: workerRes.blob,
+        url: URL.createObjectURL(workerRes.blob),
+        filename: swapExtension(file.name, 'pdf', `-pages-${count}`),
+        mimeType: 'application/pdf',
+        size: workerRes.blob.size,
+        note: `Extracted ${count} of ${total} page${total === 1 ? '' : 's'} with object-stream compression.`,
+        strippedMetadata: settings.stripMetadata,
+        durationMs: Math.round(performance.now() - started),
+      };
+    }
+  } else if (settings.mode === 'burst-zip') {
+    const workerRes = await runWorkerPdfBurstZip(bytes.slice(0), file.name, settings.stripMetadata);
+    if (workerRes) {
+      const total = workerRes.pageCount ?? 0;
+      onProgress?.(100);
+      return {
+        blob: workerRes.blob,
+        url: URL.createObjectURL(workerRes.blob),
+        filename: swapExtension(file.name, 'zip', '-pages'),
+        mimeType: 'application/zip',
+        size: workerRes.blob.size,
+        note: `Split ${total} page${total === 1 ? '' : 's'} into individual PDFs inside one ZIP.`,
+        strippedMetadata: settings.stripMetadata,
+        durationMs: Math.round(performance.now() - started),
+      };
+    }
+  } else {
+    const workerRes = await runWorkerPdfOptimize(bytes.slice(0), settings.stripMetadata);
+    if (workerRes) {
+      onProgress?.(100);
+      return {
+        blob: workerRes.blob,
+        url: URL.createObjectURL(workerRes.blob),
+        filename: swapExtension(file.name, 'pdf', '-compressed'),
+        mimeType: 'application/pdf',
+        size: workerRes.blob.size,
+        note: settings.stripMetadata
+          ? 'Rebuilt PDF object streams and stripped document metadata.'
+          : 'Rebuilt PDF with compressed object streams (lossless structure).',
+        strippedMetadata: settings.stripMetadata,
+        durationMs: Math.round(performance.now() - started),
+      };
+    }
+  }
+
+  const { PDFDocument: PdfDoc } = await import('pdf-lib');
   const srcDoc = await PdfDoc.load(bytes, { ignoreEncryption: true });
   onProgress?.(45);
 
@@ -134,12 +189,13 @@ export async function mergePdfFiles(
   }
 
   // Offload multi-PDF merge to Web Worker when available
-  let blob = await runWorkerPdfMerge(
+  const workerMerged = await runWorkerPdfMerge(
     buffers.map((b) => b.slice(0)),
     stripMetadata
   );
 
-  let totalPages = 0;
+  let blob = workerMerged?.blob ?? null;
+  let totalPages = workerMerged?.pageCount ?? 0;
   if (!blob) {
     const { PDFDocument: PdfDoc } = await import('pdf-lib');
     const merged = await PdfDoc.create();

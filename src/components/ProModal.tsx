@@ -43,6 +43,7 @@ interface ProModalProps {
   onActivate: (license: VerifiedLicense) => void;
   onDeactivate: () => void;
   onOpenPrivacy?: () => void;
+  onOpenPromoStudio?: () => void;
   onNotify?: (tone: 'success' | 'info' | 'error', message: string) => void;
 }
 
@@ -55,6 +56,7 @@ export function ProModal({
   onActivate,
   onDeactivate,
   onOpenPrivacy,
+  onOpenPromoStudio,
   onNotify,
 }: ProModalProps) {
   const p = POLISH_LOCALES[locale];
@@ -334,6 +336,21 @@ export function ProModal({
                         className="underline decoration-white/30 underline-offset-2 transition-colors hover:text-[#67E8F9]"
                       >
                         Privacy Policy
+                      </button>
+                    </>
+                  )}
+                  {onOpenPromoStudio && (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenPromoStudio();
+                        }}
+                        className="underline decoration-white/30 underline-offset-2 transition-colors hover:text-[#67E8F9]"
+                      >
+                        Create Promo Video
                       </button>
                     </>
                   )}

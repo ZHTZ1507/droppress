@@ -103,6 +103,7 @@ import { routeDroppedFiles } from './lib/smartRouter';
 import { playCompleteChime, playDropPop } from './lib/soundFx';
 import { STUDIO3D_LOCALES } from './lib/studio3dLocales';
 import { STUDIO_TRANSLATIONS } from './lib/studioI18n';
+import { getEngineCopy, resolveBatchConcurrency, runWithConcurrency } from './lib/batchPool';
 import { activateWaitingServiceWorker, registerAppServiceWorker } from './lib/swRegister';
 import { UX_LOCALES } from './lib/uxLocales';
 import {
@@ -172,6 +173,9 @@ const Studio3DView = lazy(() =>
 );
 const AiStudioView = lazy(() =>
   import('./components/AiStudioView').then((m) => ({ default: m.AiStudioView }))
+);
+const PromoVideoModal = lazy(() =>
+  import('./components/PromoVideoModal').then((m) => ({ default: m.PromoVideoModal }))
 );
 
 interface ToastState {
@@ -256,6 +260,10 @@ export default function App() {
   const [license, setLicense] = useState<VerifiedLicense | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
+  const [promoModalOpen, setPromoModalOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('promo') === '1';
+  });
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [presetsModalOpen, setPresetsModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
@@ -264,6 +272,7 @@ export default function App() {
   const [cutoutStudioItem, setCutoutStudioItem] = useState<DropItem | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [swUpdateReg, setSwUpdateReg] = useState<ServiceWorkerRegistration | null>(null);
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
   const [largeFileWarning, setLargeFileWarning] = useState<LargeFileReport | null>(null);
   const [vaultEntries, setVaultEntries] = useState<VaultRecord[]>([]);
   const [vaultOpen, setVaultOpen] = useState(false);
@@ -414,13 +423,29 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  const offlineReadyMsgRef = useRef<string>(getEngineCopy(resolvedLocale).offlineReadyToast);
+  offlineReadyMsgRef.current = getEngineCopy(resolvedLocale).offlineReadyToast;
+
   // Register auto-updating PWA Service Worker and listen for deployed updates
   useEffect(() => {
     return registerAppServiceWorker({
       onUpdateAvailable: (registration) => {
         setSwUpdateReg(registration);
       },
+      onOfflineReady: () => {
+        showToast('success', offlineReadyMsgRef.current);
+      },
     });
+  }, [showToast]);
+
+  // Revoke any remaining blob object URLs on unmount to keep memory footprint lean
+  useEffect(() => {
+    return () => {
+      for (const item of itemsRef.current) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        if (item.output?.url) URL.revokeObjectURL(item.output.url);
+      }
+    };
   }, []);
 
   // Global cursor-tracking ambient spotlight (fine-pointer desktop devices only)
@@ -1207,87 +1232,106 @@ export default function App() {
       }
 
       let successCount = 0;
-      for (const item of targets) {
-        if (controller.signal.aborted) break;
+      let startedCount = 0;
+      const concurrency = resolveBatchConcurrency(
+        typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0,
+        typeof window !== 'undefined' ? window.innerWidth : 1280,
+        typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4
+      );
+      setBatchProgress({ current: 1, total: targets.length });
 
-        setItems((prev) =>
-          prev.map((row) =>
-            row.id === item.id ? { ...row, status: 'processing', progress: 5, error: undefined } : row
-          )
-        );
+      await runWithConcurrency(
+        targets,
+        concurrency,
+        async (item, batchIdx) => {
+          if (controller.signal.aborted) return;
 
-        try {
-          let result: ProcessedOutput;
-          const onProgress = (pct: number) => {
-            setItems((prev) =>
-              prev.map((row) => (row.id === item.id ? { ...row, progress: pct } : row))
-            );
-          };
+          startedCount++;
+          const displayCurrent = Math.min(targets.length, startedCount);
+          setBatchProgress({ current: displayCurrent, total: targets.length });
 
-          if (item.kind === 'image' || item.kind === 'gif') {
-            result = await processImageFile(
-              item.file,
-              {
-                ...imageSettings,
-                stripMetadata: isPro ? imageSettings.stripMetadata : false,
-                targetSizeMb: isPro ? imageSettings.targetSizeMb : null,
-              },
-              onProgress,
-              successCount
-            );
-          } else if (item.kind === 'pdf') {
-            result = await optimizeSinglePdf(
-              item.file,
-              {
-                ...pdfSettings,
-                mode: !isPro && pdfSettings.mode === 'burst-zip' ? 'optimize' : pdfSettings.mode,
-                stripMetadata: isPro ? pdfSettings.stripMetadata : false,
-              },
-              onProgress
-            );
-          } else if (item.kind === 'video') {
-            result = await shrinkVideoFile(item.file, videoSettings, onProgress, controller.signal);
-          } else {
-            continue;
-          }
-
-          setItems((prev) =>
-            prev.map((row) => {
-              if (row.id !== item.id) return row;
-              if (row.output?.url) URL.revokeObjectURL(row.output.url);
-              return { ...row, status: 'done', progress: 100, output: result, error: undefined };
-            })
-          );
-          recordLocalProcessing(item.file.size, result.size, isCelebrationSavings(item.file.size, result.size));
-          void handleSaveToVault({
-            file: result.blob,
-            name: result.filename,
-            role: 'enhanced',
-            toolUsed:
-              item.kind === 'pdf'
-                ? t.navPdf
-                : item.kind === 'video'
-                  ? t.navVideo
-                  : t.navMedia,
-            originalSize: item.file.size,
-            pairedId: itemVaultIdRef.current.get(item.id),
-          });
-          successCount++;
-        } catch (err) {
-          const message = err instanceof Error ? err.message : t.toastProcessingFailed;
           setItems((prev) =>
             prev.map((row) =>
-              row.id === item.id ? { ...row, status: 'error', progress: 0, error: message } : row
+              row.id === item.id ? { ...row, status: 'processing', progress: 5, error: undefined } : row
             )
           );
-          showToast('error', message);
-        }
-      }
+
+          try {
+            let result: ProcessedOutput;
+            const onProgress = (pct: number) => {
+              setItems((prev) =>
+                prev.map((row) => (row.id === item.id ? { ...row, progress: pct } : row))
+              );
+            };
+
+            if (item.kind === 'image' || item.kind === 'gif') {
+              result = await processImageFile(
+                item.file,
+                {
+                  ...imageSettings,
+                  stripMetadata: isPro ? imageSettings.stripMetadata : false,
+                  targetSizeMb: isPro ? imageSettings.targetSizeMb : null,
+                },
+                onProgress,
+                batchIdx
+              );
+            } else if (item.kind === 'pdf') {
+              result = await optimizeSinglePdf(
+                item.file,
+                {
+                  ...pdfSettings,
+                  mode: !isPro && pdfSettings.mode === 'burst-zip' ? 'optimize' : pdfSettings.mode,
+                  stripMetadata: isPro ? pdfSettings.stripMetadata : false,
+                },
+                onProgress
+              );
+            } else if (item.kind === 'video') {
+              result = await shrinkVideoFile(item.file, videoSettings, onProgress, controller.signal);
+            } else {
+              return;
+            }
+
+            setItems((prev) =>
+              prev.map((row) => {
+                if (row.id !== item.id) return row;
+                if (row.output?.url) URL.revokeObjectURL(row.output.url);
+                return { ...row, status: 'done', progress: 100, output: result, error: undefined };
+              })
+            );
+            recordLocalProcessing(item.file.size, result.size, isCelebrationSavings(item.file.size, result.size));
+            void handleSaveToVault({
+              file: result.blob,
+              name: result.filename,
+              role: 'enhanced',
+              toolUsed:
+                item.kind === 'pdf'
+                  ? t.navPdf
+                  : item.kind === 'video'
+                    ? t.navVideo
+                    : t.navMedia,
+              originalSize: item.file.size,
+              pairedId: itemVaultIdRef.current.get(item.id),
+            });
+            successCount++;
+          } catch (err) {
+            const message = err instanceof Error ? err.message : t.toastProcessingFailed;
+            setItems((prev) =>
+              prev.map((row) =>
+                row.id === item.id ? { ...row, status: 'error', progress: 0, error: message } : row
+              )
+            );
+            showToast('error', message);
+          }
+        },
+        controller.signal
+      );
 
       if (successCount > 0 && !controller.signal.aborted) {
         showToast('success', fmt(t.toastFinishedFiles, { n: successCount }));
       }
     } finally {
+      setBatchProgress(null);
       setIsProcessing(false);
       abortRef.current = null;
     }
@@ -1762,6 +1806,8 @@ export default function App() {
                   onOpenStudio={(tool) => setActiveTool(tool)}
                   onSendTo={handleSendToTool}
                   onNotify={showToast}
+                  batchProgress={batchProgress}
+                  onExportZip={handleExportZip}
                 />
                 <InspectorPanel
                   activeTab={activeTab}
@@ -2086,10 +2132,24 @@ export default function App() {
           setProModalOpen(false);
           handleOpenPrivacy();
         }}
+        onOpenPromoStudio={() => {
+          setProModalOpen(false);
+          setPromoModalOpen(true);
+        }}
         onActivate={handleActivateLicense}
         onDeactivate={handleDeactivateLicense}
         onNotify={showToast}
       />
+
+      {promoModalOpen && (
+        <Suspense fallback={null}>
+          <PromoVideoModal
+            isOpen={promoModalOpen}
+            onClose={() => setPromoModalOpen(false)}
+            onNotify={showToast}
+          />
+        </Suspense>
+      )}
 
       <CompareModal
         item={compareItem}
